@@ -34,3 +34,4 @@ dist-ssr
 .env.production.local
 .env*.local
 listen-together/node_modules
+listen-together/dist

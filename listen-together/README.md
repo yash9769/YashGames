@@ -1,17 +1,20 @@
-# Listen Together
+# Listen Together (phone-only)
 
-Two (or more) phones, one room code, same song at the same moment. Shared queue, play/pause/seek/skip sync for everyone.
-Songs come from YouTube, so English pop, Tamil/Telugu/Malayalam/Kannada/Hindi, latest releases — all of it.
+Two phones, one room code, same song at the same second. Shared queue; play/pause/seek/skip sync for everyone.
+Songs come from YouTube (English pop, all regional languages, new releases). Built for phones: single-column layout, bottom player bar.
+
+**Stack (all off-the-shelf):** React + Vite, `react-youtube` (player), `socket.io` (rooms, auto-reconnect), `youtube-sr` (keyless search) or the YouTube Data API.
+Only the small sync logic in `server.js` / `src/App.jsx` is custom.
 
 ## Run
 ```
 npm install
-YT_API_KEY=your_key npm start     # http://localhost:3000
+npm run build
+npm start            # http://localhost:3000
 ```
-- `YT_API_KEY`: free YouTube Data API v3 key (Google Cloud Console). Without it you can still paste YouTube links.
-- Phones must reach the server over **HTTPS** to install as an app. Deploy to Render/Railway/Fly (needs WebSocket support), or test with `npx cloudflared tunnel --url http://localhost:3000`.
-- Open the URL on both phones, enter the same room code, tap "Tap to start listening".
+- Optional `YT_API_KEY` (free, YouTube Data API v3) for reliable search. Without it, search uses `youtube-sr` (a scraper that can break); pasting YouTube links always works.
+- Host somewhere with WebSocket support and HTTPS (Render, Railway, Fly), or test with `npx cloudflared tunnel --url http://localhost:3000`.
+- On both phones (Chrome): open the URL, enter the same code, tap "Tap to start listening". Use "Add to Home screen" to install.
 
 ## Limits
-- Audio plays via the YouTube player: no ads removal, and iOS may pause it when the screen locks (Android Chrome usually keeps going). Keep the screen on for best results.
-- Not a Spotify clone with its own catalog; music licensing makes that impossible for a personal project.
+- Plays via the YouTube player: ads can appear. Android Chrome usually keeps playing with the screen off; if it pauses, keep the screen on.
