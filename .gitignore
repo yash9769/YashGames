@@ -33,3 +33,4 @@ dist-ssr
 .env.test.local
 .env.production.local
 .env*.local
+listen-together/node_modules

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121212">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<title>Listen Together</title>
+<style>
+:root{--bg:#121212;--card:#1e1e1e;--fg:#fff;--mut:#a7a7a7;--g:#1db954}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif;padding:env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 16px)}
+.wrap{max-width:520px;margin:0 auto}
+h1{font-size:22px;margin:20px 0 4px}
+.mut{color:var(--mut);font-size:14px}
+input,button{font:inherit;border:0;border-radius:10px}
+input{background:var(--card);color:var(--fg);padding:14px;width:100%}
+button{cursor:pointer}
+.btn{background:var(--g);color:#000;font-weight:700;padding:14px 18px}
+.btn.alt{background:var(--card);color:var(--fg)}
+.row{display:flex;gap:8px;margin:12px 0}
+.hidden{display:none!important}
+#player-box{position:absolute;left:-9999px;width:200px;height:200px}
+.now{background:var(--card);border-radius:16px;padding:16px;margin:16px 0}
+.now img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#333}
+.title{font-weight:700;font-size:18px;margin:12px 0 2px}
+.ctrl{display:flex;justify-content:center;align-items:center;gap:22px;margin-top:10px}
+.ctrl button{background:none;color:var(--fg);font-size:28px;padding:6px}
+.ctrl .big{background:#fff;color:#000;border-radius:50%;width:58px;height:58px;font-size:24px}
+input[type=range]{padding:0;background:none;accent-color:var(--g);height:24px}
+.t{display:flex;justify-content:space-between;font-size:12px;color:var(--mut)}
+.item{display:flex;gap:10px;align-items:center;padding:8px 0;cursor:pointer}
+.item img{width:48px;height:48px;border-radius:6px;object-fit:cover;background:#333}
+.item .tx{flex:1;min-width:0}.item .tx div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item.cur .nm{color:var(--g)}
+.item button{background:none;color:var(--mut);font-size:20px;padding:6px 10px}
+h2{font-size:15px;color:var(--mut);margin:20px 0 4px;text-transform:uppercase;letter-spacing:.05em}
+#tap{position:fixed;inset:0;background:#000d;display:flex;align-items:center;justify-content:center;z-index:9}
+.chip{display:inline-block;background:var(--card);padding:4px 10px;border-radius:99px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="join">
+    <h1>🎧 Listen Together</h1>
+    <p class="mut">Pick a room code. Open the same code on both phones.</p>
+    <input id="code" placeholder="Room code (e.g. OURSONG)" maxlength="12" autocapitalize="characters">
+    <div class="row"><button class="btn" id="go" style="flex:1">Join room</button></div>
+  </div>
+
+  <div id="room" class="hidden">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-top:16px">
+      <span class="chip">Room <b id="rc"></b></span><span class="chip" id="ls">1 listening</span>
+    </div>
+
+    <div class="now">
+      <img id="art" alt="">
+      <div class="title" id="tt">Nothing playing</div>
+      <div class="mut" id="ar">Search and add a song below</div>
+      <input type="range" id="seek" min="0" max="1" step="0.1" value="0">
+      <div class="t"><span id="cur">0:00</span><span id="dur">0:00</span></div>
+      <div class="ctrl">
+        <button id="prev">⏮</button><button class="big" id="pp">▶</button><button id="next">⏭</button>
+      </div>
+    </div>
+
+    <form id="sf" class="row"><input id="q" placeholder="Search songs or paste a YouTube link" enterkeyhint="search"><button class="btn">Go</button></form>
+    <div id="msg" class="mut"></div>
+    <div id="results"></div>
+
+    <h2>Queue</h2>
+    <div id="queue"></div>
+  </div>
+</div>
+<div id="player-box"><div id="yt"></div></div>
+<div id="tap" class="hidden"><button class="btn" id="tapbtn" style="font-size:20px;padding:20px 28px">Tap to start listening 🎶</button></div>
+<script src="app.js"></script>
+</body>
+</html>
