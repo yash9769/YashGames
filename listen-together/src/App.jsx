@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import YouTube from 'react-youtube';
 import { io } from 'socket.io-client';
-import { AnimatePresence, motion, Reorder, useDragControls } from 'framer-motion';
-import { Home as HomeIcon, Search as SearchIcon, ListMusic, Play, Pause, SkipBack, SkipForward, ChevronDown, Plus, X, Headphones, Music2, Heart, MessageCircle, GripVertical } from 'lucide-react';
+import { AnimatePresence, motion, Reorder, useDragControls, useMotionValue, useTransform } from 'framer-motion';
+import { Home as HomeIcon, Search as SearchIcon, ListMusic, Play, Pause, SkipBack, SkipForward, ChevronDown, Plus, X, Headphones, Music2, Heart, MessageCircle, GripVertical, ArrowBigUp, Quote, RotateCcw, Link2, Trash2, ListStart, RefreshCw } from 'lucide-react';
 import WavySeek from './WavySeek.jsx';
 import ChatSheet from './Chat.jsx';
+import { useLyrics, LyricsPanel } from './Lyrics.jsx';
 import { SERVER, haptic, dominantColor, fmt, hue } from './lib.js';
 
 const ytId = s => (s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1];
@@ -82,6 +83,12 @@ function Room({ code, name }) {
   const [unread, setUnread] = useState(0);
   const [floaters, setFloaters] = useState([]);
   const [dir, setDir] = useState(1);
+  const [toast, setToast] = useState('');
+  const [pull, setPull] = useState(0);
+  const [pulling, setPulling] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const mainRef = useRef(null), ptr = useRef({ y0: 0, on: false, crossed: false });
   const sock = useRef(), player = useRef(), offset = useRef(0), loaded = useRef(null), stR = useRef(null), myId = useRef(null), chatOpenR = useRef(false), prevListeners = useRef(0);
 
   const act = useCallback(m => sock.current?.emit('act', m), []);
@@ -153,6 +160,22 @@ function Room({ code, name }) {
   const like = () => { haptic('medium'); act({ type: 'like' }); };
   const react = e => { haptic('light'); sock.current?.emit('react', e); };
   const chatSend = m => sock.current?.emit('chat', m);
+  const notify = msg => { setToast(msg); setTimeout(() => setToast(''), 1700); };
+  // pull-to-refresh (Home only): drag down at the top of the list, release past the threshold
+  const PULL_AT = 64;
+  const pStart = e => { if (tab !== 'home' || refreshing) return; if ((mainRef.current?.scrollTop || 0) <= 0) ptr.current = { y0: e.touches[0].clientY, on: true, crossed: false }; };
+  const pMove = e => {
+    const p = ptr.current; if (!p.on) return;
+    const dy = e.touches[0].clientY - p.y0;
+    if (dy > 0 && (mainRef.current?.scrollTop || 0) <= 0) {
+      setPulling(true); const v = Math.min(110, dy * .5); setPull(v);
+      if (v >= PULL_AT && !p.crossed) { p.crossed = true; haptic('medium'); } else if (v < PULL_AT) p.crossed = false;
+    } else { p.on = false; setPulling(false); setPull(0); }
+  };
+  const pEnd = () => {
+    const p = ptr.current; if (!p.on) return; p.on = false; setPulling(false);
+    if (pull >= PULL_AT) { setRefreshing(true); setPull(0); haptic('success'); setNonce(n => n + 1); setTimeout(() => setRefreshing(false), 1300); } else setPull(0);
+  };
   const members = st?.members || [];
   const together = members.length > 1;
   const liked = !!(t && st.likes?.includes(t.id));
@@ -185,12 +208,19 @@ function Room({ code, name }) {
           </div>
         </header>
 
-        <main className="noscroll flex-1 overflow-y-auto pb-52 pt-4">
+        <main ref={mainRef} onTouchStart={pStart} onTouchMove={pMove} onTouchEnd={pEnd} onTouchCancel={pEnd} className="noscroll flex-1 overflow-y-auto pb-52 pt-4" style={{ overscrollBehaviorY: 'contain' }}>
           <AnimatePresence mode="wait">
             <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: .2, ease: 'easeOut' }}>
-              {tab === 'home' && <Home onPlay={playNow} />}
+              {tab === 'home' && (
+                <>
+                  <div data-testid="ptr" className="flex items-center justify-center overflow-hidden text-white/60" style={{ height: refreshing ? 52 : pull, transition: pulling ? 'none' : 'height .25s ease-out' }}>
+                    <RefreshCw size={22} className={refreshing ? 'animate-spin' : ''} style={{ transform: refreshing ? undefined : `rotate(${pull * 3.2}deg)`, opacity: refreshing ? 1 : Math.min(1, pull / 40), color: pull >= PULL_AT ? '#ff9aa6' : undefined }} />
+                  </div>
+                  <Home onPlay={playNow} nonce={nonce} />
+                </>
+              )}
               {tab === 'search' && <Search onPlay={playNow} onAdd={add} />}
-              {tab === 'queue' && <QueueTab st={st} act={act} playing={st?.playing} />}
+              {tab === 'queue' && <QueueTab st={st} act={act} me={name} />}
             </motion.div>
           </AnimatePresence>
         </main>
@@ -224,12 +254,17 @@ function Room({ code, name }) {
 
         <AnimatePresence>
           {full && t && <NowPlaying t={t} st={st} code={code} now={now} dur={dur} act={act} close={() => setFull(false)} playPause={playPause} skip={skip} like={like} liked={liked}
-            dir={dir} color={color} members={members} together={together} status={status} react={react} chatButton={<ChatButton />} />}
+            dir={dir} color={color} members={members} together={together} status={status} react={react} chatButton={<ChatButton />} notify={notify} />}
         </AnimatePresence>
 
         <div className="hide-player"><YouTube opts={{ height: '200', width: '200', playerVars: { origin: window.location.origin, playsinline: 1, controls: 0, disablekb: 1, rel: 0 } }}
           onReady={e => { player.current = e.target; apply(); }}
           onEnd={() => { const s = stR.current, c = s?.queue[s.index]; if (c) act({ type: 'ended', id: c.id, index: s.index }); }} /></div>
+
+        <AnimatePresence>
+          {toast && <motion.div key={toast} initial={{ opacity: 0, y: -16, scale: .95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: .22, ease: 'easeOut' }}
+            className="glass absolute left-1/2 top-[max(env(safe-area-inset-top),14px)] z-[80] -translate-x-1/2 whitespace-nowrap rounded-full px-5 py-2.5 text-[14px] font-semibold">{toast}</motion.div>}
+        </AnimatePresence>
 
         <ChatSheet open={chatOpen} onClose={() => setChatOpen(false)} msgs={chat} myId={myId.current} send={chatSend} />
 
@@ -262,10 +297,39 @@ const artV = {
   exit: d => ({ x: d > 0 ? '-65%' : '65%', opacity: 0 })
 };
 
-function NowPlaying({ t, st, code, now, dur, act, close, playPause, skip, like, liked, dir, color, members, together, status, react, chatButton }) {
-  const lastTap = useRef(0);
+function copyText(text) {
+  try { if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text); } catch { /* fall through */ }
+  return new Promise((ok, no) => {
+    try { const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); const r = document.execCommand('copy'); ta.remove(); r ? ok() : no(); } catch (e) { no(e); }
+  });
+}
+
+function MenuItem({ icon: Icon, label, onClick, danger, active }) {
+  return (
+    <motion.button whileTap={{ scale: .97, backgroundColor: 'rgba(255,255,255,.08)' }} onClick={onClick}
+      className={'flex w-full items-center gap-4 rounded-[18px] px-4 py-3.5 text-left text-[16px] font-semibold ' + (danger ? 'text-[#ff6b7e]' : '')}>
+      <Icon size={22} fill={active ? '#ff4d63' : 'none'} stroke={active ? '#ff4d63' : 'currentColor'} />{label}
+    </motion.button>
+  );
+}
+
+function NowPlaying({ t, st, code, now, dur, act, close, playPause, skip, like, liked, dir, color, members, together, status, react, chatButton, notify }) {
+  const lastTap = useRef(0), longT = useRef(null), longFired = useRef(false), down = useRef({ x: 0, y: 0 });
   const [pop, setPop] = useState(0);
-  const tapArt = () => { const n = Date.now(); if (n - lastTap.current < 320) { lastTap.current = 0; if (!liked) like(); else haptic('light'); setPop(p => p + 1); } else lastTap.current = n; };
+  const [view, setView] = useState('art');
+  const [menu, setMenu] = useState(false);
+  const lyr = useLyrics(t);
+  const offset = st.offsets?.[t.id] || 0;
+  const cancelLong = () => clearTimeout(longT.current);
+  const pressStart = e => { down.current = { x: e.clientX, y: e.clientY }; longFired.current = false; cancelLong(); longT.current = setTimeout(() => { longFired.current = true; haptic('heavy'); setMenu(true); }, 480); };
+  const pressMove = e => { if (Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) > 10) cancelLong(); };
+  const tapArt = () => {
+    if (longFired.current) { longFired.current = false; return; }
+    const n = Date.now();
+    if (n - lastTap.current < 320) { lastTap.current = 0; if (!liked) like(); else haptic('light'); setPop(p => p + 1); } else lastTap.current = n;
+  };
+  const link = `https://youtu.be/${t.id}`;
+  const menuDo = fn => () => { setMenu(false); fn(); };
   return (
     <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%', scale: .94 }} transition={spring}
       drag="y" dragDirectionLock dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: .5 }}
@@ -279,24 +343,37 @@ function NowPlaying({ t, st, code, now, dur, act, close, playPause, skip, like, 
         {chatButton}
       </div>
 
-      <div className="relative grid flex-1 place-items-center py-2">
-        <AnimatePresence initial={false} custom={dir} mode="popLayout">
-          <motion.div key={`${t.qid || t.id}`} custom={dir} variants={artV} initial="enter" animate="center" exit="exit" transition={{ duration: .3, ease: 'easeOut' }}
-            drag="x" dragDirectionLock dragConstraints={{ left: 0, right: 0 }} dragElastic={.4} onTap={tapArt}
-            onDragEnd={(_, i) => { if (i.offset.x < -90 || i.velocity.x < -500) skip('next'); else if (i.offset.x > 90 || i.velocity.x > 500) skip('prev'); }}
-            className="relative w-[84%] max-w-[360px]">
-            <motion.img src={thumb(t)} alt="" draggable={false} animate={{ scale: st.playing ? 1 : .9 }} transition={spring}
-              className="aspect-square w-full select-none rounded-[32px] bg-white/10 object-cover shadow-[0_28px_70px_rgba(0,0,0,.6)]" />
-            <AnimatePresence>{pop > 0 && <motion.div key={pop} initial={{ scale: 0, opacity: 1 }} animate={{ scale: [0, 1.3, 1], opacity: [1, 1, 0] }} transition={{ duration: .8 }} className="pointer-events-none absolute inset-0 grid place-items-center"><Heart size={96} fill="#ff4d63" stroke="none" /></motion.div>}</AnimatePresence>
-          </motion.div>
+      <div className="relative min-h-0 flex-1 py-2">
+        <AnimatePresence mode="wait" initial={false}>
+          {view === 'art' ? (
+            <motion.div key="art" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .18 }} className="relative grid h-full place-items-center">
+              <AnimatePresence initial={false} custom={dir} mode="popLayout">
+                <motion.div key={`${t.qid || t.id}`} custom={dir} variants={artV} initial="enter" animate="center" exit="exit" transition={{ duration: .3, ease: 'easeOut' }}
+                  drag="x" dragDirectionLock dragConstraints={{ left: 0, right: 0 }} dragElastic={.4} onTap={tapArt} onDragStart={cancelLong}
+                  onPointerDown={pressStart} onPointerMove={pressMove} onPointerUp={cancelLong} onPointerCancel={cancelLong} onContextMenu={e => e.preventDefault()}
+                  onDragEnd={(_, i) => { if (i.offset.x < -90 || i.velocity.x < -500) skip('next'); else if (i.offset.x > 90 || i.velocity.x > 500) skip('prev'); }}
+                  data-testid="art" className="relative w-[84%] max-w-[360px] select-none" style={{ WebkitTouchCallout: 'none' }}>
+                  <motion.img src={thumb(t)} alt="" draggable={false} animate={{ scale: st.playing ? 1 : .9 }} transition={spring}
+                    className="aspect-square w-full select-none rounded-[32px] bg-white/10 object-cover shadow-[0_28px_70px_rgba(0,0,0,.6)]" />
+                  <AnimatePresence>{pop > 0 && <motion.div key={pop} initial={{ scale: 0, opacity: 1 }} animate={{ scale: [0, 1.3, 1], opacity: [1, 1, 0] }} transition={{ duration: .8 }} className="pointer-events-none absolute inset-0 grid place-items-center"><Heart size={96} fill="#ff4d63" stroke="none" /></motion.div>}</AnimatePresence>
+                </motion.div>
+              </AnimatePresence>
+            </motion.div>
+          ) : (
+            <motion.div key="lyrics" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .22 }} className="h-full" data-testid="lyrics">
+              <LyricsPanel lyr={lyr} now={now} offset={offset} onSeek={p => act({ type: 'seek', pos: p })} onOffset={d => act({ type: 'lyricOffset', id: t.id, delta: d })} />
+            </motion.div>
+          )}
         </AnimatePresence>
       </div>
 
-      <div className="mb-4 flex items-center gap-3 px-1">
+      <div className="mb-4 flex items-center gap-2.5 px-1">
         <div className="min-w-0 flex-1">
           <div className="line-clamp-2 text-[24px] font-extrabold leading-tight tracking-tight">{t.title}</div>
           <div className="mt-0.5 truncate text-[16px] text-white/60">{t.artist}</div>
         </div>
+        <motion.button whileTap={{ scale: .85 }} onClick={() => { haptic('light'); setView(v => v === 'art' ? 'lyrics' : 'art'); }} aria-label="Lyrics" aria-pressed={view === 'lyrics'}
+          className={'grid h-12 w-12 shrink-0 place-items-center rounded-full ' + (view === 'lyrics' ? 'bg-gradient-to-br from-[#ff7a8a] to-[#ffb86b] text-[#2a0f1a]' : 'card')}><Quote size={21} fill={view === 'lyrics' ? 'currentColor' : 'none'} /></motion.button>
         <motion.button whileTap={{ scale: .8 }} onClick={like} aria-label="Like" className="card grid h-12 w-12 shrink-0 place-items-center rounded-full">
           <motion.span animate={{ scale: liked ? [1, 1.35, 1] : 1 }} transition={{ duration: .35 }}><Heart size={22} fill={liked ? '#ff4d63' : 'none'} stroke={liked ? '#ff4d63' : 'currentColor'} /></motion.span>
         </motion.button>
@@ -324,6 +401,26 @@ function NowPlaying({ t, st, code, now, dur, act, close, playPause, skip, like, 
         <div className="flex -space-x-2">{members.slice(0, 3).map(m => <Avatar key={m.id} name={m.name} live={st.playing && together} size={26} />)}</div>
         <span className={'text-[13px] font-medium ' + status[1]}>{status[0]}</span>
       </div>
+
+      <AnimatePresence>
+        {menu && (
+          <>
+            <motion.div key="scrim" className="absolute inset-0 z-50 bg-black/55" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMenu(false)} />
+            <motion.div key="menu" data-testid="song-menu" initial={{ y: '110%', scale: .96 }} animate={{ y: 0, scale: 1 }} exit={{ y: '110%' }} transition={spring}
+              className="glass absolute inset-x-3 z-[51] rounded-[30px] bg-[#101016]/85 p-2.5" style={{ bottom: 'calc(12px + env(safe-area-inset-bottom))' }}>
+              <div className="flex items-center gap-3 px-2.5 pb-3 pt-1.5">
+                <img src={thumb(t)} alt="" className="h-14 w-14 rounded-[16px] object-cover" />
+                <div className="min-w-0"><div className="truncate text-[16px] font-bold">{t.title}</div><div className="truncate text-[13px] text-white/55">{t.artist}</div></div>
+              </div>
+              <MenuItem icon={Heart} active={liked} label={liked ? 'Remove from liked' : 'Like'} onClick={menuDo(like)} />
+              <MenuItem icon={Quote} label="Show lyrics" onClick={menuDo(() => setView('lyrics'))} />
+              <MenuItem icon={RotateCcw} label="Restart song" onClick={menuDo(() => act({ type: 'seek', pos: 0 }))} />
+              <MenuItem icon={Link2} label="Copy YouTube link" onClick={menuDo(() => copyText(link).then(() => notify('Link copied'), () => notify('Couldn’t copy')))} />
+              <MenuItem icon={Trash2} danger label="Remove from queue" onClick={menuDo(() => act({ type: 'remove', index: st.index }))} />
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }
@@ -331,22 +428,26 @@ function NowPlaying({ t, st, code, now, dur, act, close, playPause, skip, like, 
 const list = { show: { transition: { staggerChildren: .035 } } };
 const rowAnim = { hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0, transition: { duration: .26, ease: 'easeOut' } } };
 
-function Home({ onPlay }) {
+function Home({ onPlay, nonce }) {
   const [shelves, setShelves] = useState([]);
   useEffect(() => { fetch(SERVER + '/api/shelves').then(r => r.json()).then(setShelves).catch(() => {}); }, []);
-  return <div className="space-y-10">{shelves.map((s, i) => <Shelf key={s.id} s={s} big={i === 0} onPlay={onPlay} />)}</div>;
+  return <div className="space-y-10">{shelves.map((s, i) => <Shelf key={s.id} s={s} big={i === 0} onPlay={onPlay} nonce={nonce} />)}</div>;
 }
-function Shelf({ s, big, onPlay }) {
+function Shelf({ s, big, onPlay, nonce }) {
   const [items, setItems] = useState(null);
   const [err, setErr] = useState('');
-  useEffect(() => { fetch(SERVER + '/api/shelf?id=' + s.id).then(r => r.json()).then(j => { setItems(j.items); setErr(j.error || ''); }).catch(() => setErr('offline')); }, [s.id]);
+  useEffect(() => { // on pull-to-refresh keep what's on screen and swap in fresh results when they arrive
+    let live = true;
+    fetch(`${SERVER}/api/shelf?id=${s.id}${nonce ? '&fresh=1' : ''}`).then(r => r.json()).then(j => { if (!live) return; if (j.items?.length || !nonce) setItems(j.items); setErr(j.error || ''); }).catch(() => live && !nonce && setErr('offline'));
+    return () => { live = false; };
+  }, [s.id, nonce]);
   const w = big ? 'w-[76%] max-w-[330px]' : 'w-[40%] max-w-[170px]';
   return (
     <section>
       <h2 className="px-5 pb-3.5 text-[22px] font-bold tracking-tight">{s.name}</h2>
       {!items && !err && <div className="flex gap-4 px-5">{[0, 1].map(i => <div key={i} className={`${w} aspect-square shrink-0 animate-pulse rounded-[26px] bg-white/[.07]`} />)}</div>}
       {err && !items?.length && <div className="px-5 text-sm text-white/50">Couldn’t load ({err})</div>}
-      <motion.div variants={list} initial="hidden" animate="show" className="snap-row noscroll gap-4 px-5 pb-1">
+      <motion.div key={items?.[0]?.id} variants={list} initial="hidden" animate="show" className="snap-row noscroll gap-4 px-5 pb-1">
         {items?.map(tr => (
           <motion.button key={tr.id} variants={rowAnim} whileTap={{ scale: .96 }} onClick={() => { haptic('light'); onPlay(tr); }} className={`${w} shrink-0 text-left`}>
             <div className="relative overflow-hidden rounded-[26px] shadow-[0_14px_34px_rgba(0,0,0,.45)] ring-1 ring-white/10">
@@ -418,26 +519,49 @@ function Search({ onPlay, onAdd }) {
   );
 }
 
-function QueueItem({ x, i, st, act, onDrop }) {
+function QueueItem({ x, i, st, act, onDrop, me }) {
   const controls = useDragControls();
-  const cur = i === st.index, liked = st.likes?.includes(x.id);
+  const mx = useMotionValue(0);
+  const playNextOp = useTransform(mx, [0, 70], [0, 1]);
+  const removeOp = useTransform(mx, [0, -70], [0, 1]);
+  const rowBg = useTransform(mx, v => Math.abs(v) > 2 ? '#14141b' : 'rgba(20,20,27,0)');
+  const crossed = useRef(0), dragged = useRef(false);
+  const cur = i === st.index, upcoming = i > st.index, liked = st.likes?.includes(x.id);
+  const votes = x.votes || [], voted = votes.includes(me);
+  const onDrag = (_, info) => { dragged.current = true; const k = info.offset.x > 110 ? 1 : info.offset.x < -110 ? -1 : 0; if (k !== crossed.current) { crossed.current = k; if (k) haptic('medium'); } };
+  const onEnd = (_, info) => {
+    crossed.current = 0; setTimeout(() => { dragged.current = false; }, 80); // the click that follows a swipe must not count as a tap
+    if (info.offset.x < -110 || info.velocity.x < -700) { haptic('success'); act({ type: 'remove', index: i }); }
+    else if ((info.offset.x > 110 || info.velocity.x > 700) && !cur) { haptic('success'); act({ type: 'playnext', index: i }); }
+  };
   return (
-    <Reorder.Item value={x} as="div" dragListener={false} dragControls={controls} onDragEnd={onDrop} whileDrag={{ scale: 1.02, boxShadow: '0 16px 40px rgba(0,0,0,.55)', zIndex: 5 }} className="relative list-none">
-      <div onClick={() => { haptic('light'); act({ type: 'jump', index: i }); }} className={'mx-3 flex items-center gap-3 rounded-[22px] p-2.5 ' + (cur ? 'card' : 'bg-[#09090D]/0')}>
-        <img src={thumb(x)} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-[16px] bg-white/10 object-cover" />
-        <div className="min-w-0 flex-1">
-          <div className={'truncate text-[15px] font-semibold ' + (cur ? 'text-[#ff9aa6]' : '')}>{x.title}</div>
-          <div className="flex items-center gap-2 truncate text-[13px] text-white/50">{cur && st.playing && <span className="eq"><i /><i /><i /></span>}{x.by ? `Added by ${x.by}` : x.artist}{x.dur ? ` · ${fmt(x.dur)}` : ''}</div>
-        </div>
-        {liked && <Heart size={16} fill="#ff4d63" stroke="none" />}
-        <button onClick={e => { e.stopPropagation(); haptic('light'); act({ type: 'remove', index: i }); }} aria-label="Remove" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white/40"><X size={18} /></button>
-        <div onClick={e => e.stopPropagation()} onPointerDown={e => { haptic('medium'); controls.start(e); }} style={{ touchAction: 'none' }} aria-label="Drag to reorder" className="grid h-10 w-8 shrink-0 cursor-grab place-items-center text-white/35"><GripVertical size={20} /></div>
+    <Reorder.Item value={x} as="div" dragListener={false} dragControls={controls} onDragEnd={onDrop} whileDrag={{ scale: 1.02, boxShadow: '0 16px 40px rgba(0,0,0,.55)', zIndex: 5 }} className="relative list-none" data-qid={x.qid}>
+      <div className="relative mx-3 overflow-hidden rounded-[22px]">
+        <motion.div style={{ opacity: playNextOp }} className="absolute inset-0 flex items-center gap-2 bg-gradient-to-r from-[#ff7a8a] to-[#ff9a6b] pl-5 text-[14px] font-bold text-[#2a0f1a]"><ListStart size={20} />Play next</motion.div>
+        <motion.div style={{ opacity: removeOp }} className="absolute inset-0 flex items-center justify-end gap-2 bg-[#ff4d63] pr-5 text-[14px] font-bold">Remove<Trash2 size={20} /></motion.div>
+        <motion.div data-testid="qrow" style={{ x: mx, ...(cur ? {} : { backgroundColor: rowBg }) }} drag="x" dragDirectionLock dragConstraints={{ left: 0, right: 0 }} dragElastic={.6} onDrag={onDrag} onDragEnd={onEnd}
+          onClick={() => { if (dragged.current) return; haptic('light'); act({ type: 'jump', index: i }); }} className={'relative flex items-center gap-3 rounded-[22px] p-2.5 ' + (cur ? 'card' : '')}>
+          <img src={thumb(x)} alt="" loading="lazy" draggable={false} className="h-14 w-14 shrink-0 rounded-[16px] bg-white/10 object-cover" />
+          <div className="min-w-0 flex-1">
+            <div className={'truncate text-[15px] font-semibold ' + (cur ? 'text-[#ff9aa6]' : '')}>{x.title}</div>
+            <div className="flex items-center gap-2 truncate text-[13px] text-white/50">{cur && st.playing && <span className="eq"><i /><i /><i /></span>}{x.by ? `Added by ${x.by}` : x.artist}{x.dur ? ` · ${fmt(x.dur)}` : ''}</div>
+          </div>
+          {liked && <Heart size={16} fill="#ff4d63" stroke="none" />}
+          {upcoming && (
+            <motion.button whileTap={{ scale: .85 }} aria-label="Vote" data-voted={voted ? '1' : '0'} title={votes.join(', ')}
+              onClick={e => { e.stopPropagation(); haptic('light'); act({ type: 'vote', qid: x.qid }); }}
+              className={'flex h-10 shrink-0 items-center gap-0.5 rounded-full px-2.5 text-[13px] font-bold ' + (voted ? 'bg-[#ff7a8a]/20 text-[#ff9aa6]' : 'card text-white/60')}>
+              <ArrowBigUp size={19} fill={voted ? 'currentColor' : 'none'} />{votes.length || ''}
+            </motion.button>
+          )}
+          <div onClick={e => e.stopPropagation()} onPointerDown={e => { haptic('medium'); controls.start(e); }} style={{ touchAction: 'none' }} aria-label="Drag to reorder" className="grid h-10 w-8 shrink-0 cursor-grab place-items-center text-white/35"><GripVertical size={20} /></div>
+        </motion.div>
       </div>
     </Reorder.Item>
   );
 }
 
-function QueueTab({ st, act }) {
+function QueueTab({ st, act, me }) {
   const [order, setOrder] = useState(st?.queue || []);
   useEffect(() => { if (st) setOrder(st.queue); }, [st?.queue]);
   if (!st?.queue.length) return (
@@ -448,8 +572,11 @@ function QueueTab({ st, act }) {
   );
   const drop = x => { const from = st.queue.findIndex(q => q.qid === x.qid), to = order.findIndex(q => q.qid === x.qid); if (from >= 0 && to >= 0 && from !== to) { haptic('success'); act({ type: 'move', from, to }); } };
   return (
-    <Reorder.Group axis="y" values={order} onReorder={setOrder} as="div" className="space-y-0.5">
-      {order.map(x => <QueueItem key={x.qid} x={x} i={st.queue.findIndex(q => q.qid === x.qid)} st={st} act={act} onDrop={() => drop(x)} />)}
-    </Reorder.Group>
+    <>
+      <div className="px-6 pb-2 text-[12px] leading-relaxed text-white/40">Swipe right to play next · swipe left to remove · ▲ vote to move a song up</div>
+      <Reorder.Group axis="y" values={order} onReorder={setOrder} as="div" className="space-y-0.5">
+        {order.map(x => <QueueItem key={x.qid} x={x} me={me} i={st.queue.findIndex(q => q.qid === x.qid)} st={st} act={act} onDrop={() => drop(x)} />)}
+      </Reorder.Group>
+    </>
   );
 }

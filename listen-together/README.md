@@ -31,4 +31,6 @@ Without `SERVER_URL` the APK has nowhere to connect.
 - Now Playing: swipe artwork left/right for next/previous, swipe down to minimise, double-tap artwork to like, drag the wavy bar to seek.
 - Live reactions, presence avatars + sync status, haptics (native in the APK, vibration on the web).
 - Chat on every screen with text and voice notes (needs the microphone permission; the APK build adds it).
-- Not built yet: synced lyrics, queue voting.
+- Synced lyrics (Quote button on Now Playing): fetched from LRCLIB and matched to the YouTube title by the server. Only shown when the match is confident, so coverage is partial (roughly 1 in 3 songs; better for big film songs and English hits). Tap a line to seek both phones; ± nudges the timing for both.
+- Queue: swipe right = play next, swipe left = remove, ▲ = vote (voted songs move up), handle = drag to reorder.
+- Home: pull down to refresh the shelves. Now Playing: long-press the artwork for like / lyrics / restart / copy link / remove.

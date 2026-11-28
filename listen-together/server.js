@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { Server } from 'socket.io';
 import { Innertube } from 'youtubei.js';
+import { findLyrics } from './lyrics.js';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
 const PORT = process.env.PORT || 3000;
@@ -40,9 +41,11 @@ const SHELVES = {
 };
 const cache = new Map();
 const artCache = new Map();
-async function cached(q) {
+const lyricCache = new Map();
+async function cached(q, fresh = false) {
   const hit = cache.get(q);
-  if (hit && Date.now() - hit.t < 3600e3) return hit.v;
+  // pull-to-refresh may bypass the 1h cache, but never more than once per 20s per shelf
+  if (hit && Date.now() - hit.t < (fresh ? 20e3 : 3600e3)) return hit.v;
   const v = process.env.MOCK_SEARCH ? Array.from({ length: 10 }, (_, i) => ({ id: 'dQw4w9WgXc' + i, title: `${q} #${i + 1}`, artist: 'Demo artist', thumb: '' })) : await search(q);
   cache.set(q, { v, t: Date.now() }); return v;
 }
@@ -62,12 +65,24 @@ const httpServer = http.createServer(async (req, res) => {
       res.setHeader('Content-Type', 'image/jpeg'); res.setHeader('Cache-Control', 'public, max-age=86400'); return res.end(a);
     } catch { res.statusCode = 502; return res.end(); }
   }
+  if (url.pathname === '/api/lyrics') {
+    res.setHeader('Content-Type', 'application/json');
+    const id = url.searchParams.get('id') || '';
+    if (!/^[\w-]{11}$/.test(id)) { res.statusCode = 400; return res.end('{"found":false}'); }
+    const hit = lyricCache.get(id);
+    if (hit && Date.now() - hit.t < (hit.v.found ? 86400e3 : 3600e3)) return res.end(JSON.stringify(hit.v));
+    try {
+      const v = await findLyrics({ title: (url.searchParams.get('title') || '').slice(0, 200), artist: (url.searchParams.get('artist') || '').slice(0, 100), dur: Number(url.searchParams.get('dur')) || 0 });
+      lyricCache.set(id, { t: Date.now(), v }); if (lyricCache.size > 500) lyricCache.delete(lyricCache.keys().next().value);
+      return res.end(JSON.stringify(v));
+    } catch { return res.end('{"found":false,"error":"lyrics_unavailable"}'); }
+  }
   if (url.pathname === '/api/shelves') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(Object.entries(SHELVES).map(([id, [name]]) => ({ id, name })))); }
   if (url.pathname === '/api/shelf') {
     res.setHeader('Content-Type', 'application/json');
     const sh = SHELVES[url.searchParams.get('id')];
     if (!sh) { res.statusCode = 404; return res.end('{"items":[]}'); }
-    try { return res.end(JSON.stringify({ items: await cached(sh[1]) })); }
+    try { return res.end(JSON.stringify({ items: await cached(sh[1], url.searchParams.get('fresh') === '1') })); }
     catch (e) { res.statusCode = 502; return res.end(JSON.stringify({ items: [], error: String(e.message) })); }
   }
   if (url.pathname === '/api/search') {
@@ -89,11 +104,17 @@ const httpServer = http.createServer(async (req, res) => {
 // Room state is authoritative on the server: position = pos + (now - ref)/1000 while playing.
 const io = new Server(httpServer, { maxHttpBufferSize: 1e6, cors: { origin: '*' } });
 const rooms = new Map();
-const getRoom = c => rooms.get(c) ?? rooms.set(c, { queue: [], index: 0, playing: false, pos: 0, ref: Date.now(), likes: [], chat: [], members: new Map() }).get(c);
+const getRoom = c => rooms.get(c) ?? rooms.set(c, { queue: [], index: 0, playing: false, pos: 0, ref: Date.now(), likes: [], offsets: {}, chat: [], members: new Map() }).get(c);
 const curPos = r => r.playing ? r.pos + (Date.now() - r.ref) / 1000 : r.pos;
-const snap = r => ({ queue: r.queue, index: r.index, playing: r.playing, pos: r.pos, ref: r.ref, likes: r.likes, now: Date.now(),
+const snap = r => ({ queue: r.queue, index: r.index, playing: r.playing, pos: r.pos, ref: r.ref, likes: r.likes, offsets: r.offsets, now: Date.now(),
   listeners: r.members.size, members: [...r.members].map(([id, name]) => ({ id, name })) });
 const setTrack = (r, i) => Object.assign(r, { index: i, pos: 0, ref: Date.now(), playing: true });
+function moveTrack(r, from, to) {
+  const [x] = r.queue.splice(from, 1); r.queue.splice(to, 0, x);
+  if (r.index === from) r.index = to;
+  else if (from < r.index && to >= r.index) r.index--;
+  else if (from > r.index && to <= r.index) r.index++;
+}
 const stop = r => Object.assign(r, { playing: false, pos: 0, ref: Date.now() });
 const s = v => String(v ?? '').slice(0, 200);
 const REACTIONS = new Set(['❤️', '🔥', '🥹', '😂', '👏']);
@@ -120,7 +141,7 @@ io.on('connection', sock => {
     switch (m.type) {
       case 'add': case 'playnow':
         if (!/^[\w-]{11}$/.test(m.track?.id || '')) return;
-        r.queue.push({ qid: randomUUID(), id: m.track.id, title: s(m.track.title), artist: s(m.track.artist), thumb: s(m.track.thumb), dur: Math.min(Number(m.track.dur) || 0, 86400), by: name });
+        r.queue.push({ qid: randomUUID(), id: m.track.id, title: s(m.track.title), artist: s(m.track.artist), thumb: s(m.track.thumb), dur: Math.min(Number(m.track.dur) || 0, 86400), by: name, votes: [] });
         if (m.type === 'playnow' || r.queue.length === 1) setTrack(r, r.queue.length - 1); break;
       case 'play': Object.assign(r, { pos: Number(m.pos) || curPos(r), ref: Date.now(), playing: true }); break;
       case 'pause': Object.assign(r, { pos: curPos(r), ref: Date.now(), playing: false }); break;
@@ -141,10 +162,28 @@ io.on('connection', sock => {
       case 'move': { // drag-reorder the shared queue
         const { from, to } = m;
         if (!Number.isInteger(from) || !Number.isInteger(to) || !r.queue[from] || to < 0 || to >= r.queue.length || from === to) return;
-        const [x] = r.queue.splice(from, 1); r.queue.splice(to, 0, x);
-        if (r.index === from) r.index = to;
-        else if (from < r.index && to >= r.index) r.index--;
-        else if (from > r.index && to <= r.index) r.index++;
+        moveTrack(r, from, to);
+        break;
+      }
+      case 'playnext': { // swipe-right on a queue item: play it right after the current song
+        const from = m.index;
+        if (!Number.isInteger(from) || !r.queue[from] || from === r.index) return;
+        moveTrack(r, from, from < r.index ? r.index : r.index + 1);
+        break;
+      }
+      case 'vote': { // upvote a queued song; upcoming songs with more votes move up (stable)
+        const i = r.queue.findIndex(q => q.qid === m.qid);
+        if (i < 0 || i <= r.index) return;
+        const q = r.queue[i]; q.votes = q.votes || [];
+        const k = q.votes.indexOf(name); k >= 0 ? q.votes.splice(k, 1) : q.votes.push(name);
+        const up = r.queue.slice(r.index + 1);
+        const sorted = up.map((x, n) => [x, n]).sort((a, b) => (b[0].votes?.length || 0) - (a[0].votes?.length || 0) || a[1] - b[1]).map(([x]) => x);
+        r.queue.splice(r.index + 1, up.length, ...sorted);
+        break;
+      }
+      case 'lyricOffset': { // shared timing nudge for a song's lyrics
+        const id = String(m.id || ''); if (!/^[\w-]{11}$/.test(id)) return;
+        r.offsets[id] = Math.max(-10, Math.min(10, Math.round(((r.offsets[id] || 0) + (Number(m.delta) || 0)) * 10) / 10));
         break;
       }
       case 'like': { // shared "liked" state for the current song
