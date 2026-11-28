@@ -3,7 +3,7 @@
 Two phones, one room code, same song at the same second. Shared queue; play/pause/seek/skip sync for everyone.
 Songs come from YouTube (English pop, all regional languages, new releases). Built for phones: Home shelves (Hindi, Tamil, Telugu, Malayalam, Kannada, Punjabi, English), Search, Queue, full-screen Now Playing.
 
-**Stack (all off-the-shelf):** React + Vite, Konsta UI + Tailwind 3 (mobile UI kit; indigo/coral theme), `react-youtube` (player), `socket.io` (rooms, auto-reconnect), `youtube-sr` (keyless search) or the YouTube Data API.
+**Stack (all off-the-shelf):** React + Vite, Konsta UI + Tailwind 3 (mobile UI kit; indigo/coral theme), `react-youtube` (player), `socket.io` (rooms, auto-reconnect), `youtubei.js` (keyless YouTube search) or the YouTube Data API.
 Only the small sync logic in `server.js` / `src/App.jsx` is custom.
 
 ## Run
@@ -12,7 +12,7 @@ npm install
 npm run build
 npm start            # http://localhost:3000
 ```
-- Optional `YT_API_KEY` (free, YouTube Data API v3) for reliable search. Without it, search uses `youtube-sr` (a scraper that can break); pasting YouTube links always works.
+- Optional `YT_API_KEY` (free, YouTube Data API v3) for reliable search. Without it, search uses `youtubei.js` (works without a key; unofficial, so it could break if YouTube changes); pasting YouTube links always works.
 - Host somewhere with WebSocket support and HTTPS (Render, Railway, Fly), or test with `npx cloudflared tunnel --url http://localhost:3000`.
 - On both phones (Chrome): open the URL, enter the same code, tap "Tap to start listening". Use "Add to Home screen" to install.
 

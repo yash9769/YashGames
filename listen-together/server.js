@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
-import { YouTube } from 'youtube-sr';
+import { Innertube } from 'youtubei.js';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
 const PORT = process.env.PORT || 3000;
@@ -11,7 +11,8 @@ const KEY = process.env.YT_API_KEY || '';
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const decode = s => s.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
 
-// Search: official API if a key is set, else keyless youtube-sr (scraper; may break).
+// Search: official API if a key is set, else keyless youtubei.js (YouTube's own web API client).
+let yt;
 async function search(q) {
   if (KEY) {
     const u = new URL('https://www.googleapis.com/youtube/v3/search');
@@ -19,8 +20,10 @@ async function search(q) {
     const r = await fetch(u); if (!r.ok) throw new Error('yt_' + r.status);
     return (await r.json()).items.map(i => ({ id: i.id.videoId, title: decode(i.snippet.title), artist: decode(i.snippet.channelTitle), thumb: i.snippet.thumbnails?.medium?.url || '' }));
   }
-  const res = await YouTube.search(q, { limit: 15, type: 'video' });
-  return res.map(v => ({ id: v.id, title: v.title, artist: v.channel?.name || '', thumb: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg` }));
+  yt ??= await Innertube.create({ retrieve_player: false });
+  const r = await yt.search(q, { type: 'video' });
+  return (r.results || []).filter(v => v.type === 'Video' && v.video_id).slice(0, 15).map(v => ({
+    id: v.video_id, title: v.title?.text || '', artist: v.author?.name || '', thumb: `https://i.ytimg.com/vi/${v.video_id}/mqdefault.jpg` }));
 }
 
 // Home-screen shelves: cached for an hour so we don't hammer YouTube.
@@ -122,4 +125,4 @@ io.on('connection', sock => {
   });
 });
 
-httpServer.listen(PORT, () => console.log(`Listen Together :${PORT} (search: ${KEY ? 'YouTube API' : 'keyless youtube-sr'})`));
+httpServer.listen(PORT, () => console.log(`Listen Together :${PORT} (search: ${KEY ? 'YouTube API' : 'keyless youtubei.js'})`));
