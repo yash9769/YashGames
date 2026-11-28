@@ -44,6 +44,7 @@ async function cached(q) {
 
 const httpServer = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname.startsWith('/api/')) res.setHeader('Access-Control-Allow-Origin', '*'); // the APK calls us cross-origin
   if (url.pathname === '/api/shelves') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(Object.entries(SHELVES).map(([id, [name]]) => ({ id, name })))); }
   if (url.pathname === '/api/shelf') {
     res.setHeader('Content-Type', 'application/json');
@@ -69,7 +70,7 @@ const httpServer = http.createServer(async (req, res) => {
 });
 
 // Room state is authoritative on the server: position = pos + (now - ref)/1000 while playing.
-const io = new Server(httpServer, { maxHttpBufferSize: 8e3 });
+const io = new Server(httpServer, { maxHttpBufferSize: 8e3, cors: { origin: '*' } });
 const rooms = new Map();
 const getRoom = c => rooms.get(c) ?? rooms.set(c, { queue: [], index: 0, playing: false, pos: 0, ref: Date.now() }).get(c);
 const curPos = r => r.playing ? r.pos + (Date.now() - r.ref) / 1000 : r.pos;

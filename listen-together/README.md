@@ -18,3 +18,10 @@ npm start            # http://localhost:3000
 
 ## Limits
 - Plays via the YouTube player: ads can appear. Android Chrome usually keeps playing with the screen off; if it pauses, keep the screen on.
+
+## Android app (APK)
+The same UI is wrapped with Capacitor so it installs as a real app (no website).
+1. Host the server (`npm run build && npm start`) somewhere with HTTPS + WebSockets (e.g. Render) and note its URL.
+2. In the GitHub repo: Settings → Secrets and variables → Actions → Variables → add `SERVER_URL` = that URL (e.g. `https://listen-together.onrender.com`).
+3. Actions → "Build Android APK" → Run workflow → download `listen-together-apk` → send `app-debug.apk` to both phones and install (allow "install unknown apps").
+Without `SERVER_URL` the APK has nowhere to connect.

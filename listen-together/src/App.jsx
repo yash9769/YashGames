@@ -3,6 +3,8 @@ import YouTube from 'react-youtube';
 import { io } from 'socket.io-client';
 import { App as KApp, Page, Navbar, Tabbar, TabbarLink, List, ListItem, Button, Block, Preloader } from 'konsta/react';
 
+// In the APK the UI is bundled, so it must be told where the sync server lives.
+const SERVER = import.meta.env.VITE_SERVER_URL || '';
 const fmt = s => { s = Math.max(0, s | 0); return `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`; };
 const ytId = s => (s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1];
 const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
@@ -43,7 +45,7 @@ function Room({ code }) {
   const expected = () => { const s = stR.current; return !s ? 0 : s.playing ? s.pos + (Date.now() + offset.current - s.ref) / 1000 : s.pos; };
 
   useEffect(() => {
-    const s = io(); sock.current = s;
+    const s = io(SERVER || undefined); sock.current = s;
     s.on('connect', () => s.emit('join', code));
     s.on('state', v => { stR.current = v; setSt(v); });
     const ping = () => { const t = Date.now(); s.emit('ping', t, sv => { const rtt = Date.now() - t; offset.current = sv + rtt / 2 - Date.now(); }); };
@@ -133,7 +135,7 @@ function Room({ code }) {
         </div>
       )}
 
-      <div className="hide-player"><YouTube opts={{ height: '200', width: '200', playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0 } }}
+      <div className="hide-player"><YouTube opts={{ height: '200', width: '200', playerVars: { origin: window.location.origin, playsinline: 1, controls: 0, disablekb: 1, rel: 0 } }}
         onReady={e => { player.current = e.target; apply(); }}
         onEnd={() => { const s = stR.current, c = s?.queue[s.index]; if (c) act({ type: 'ended', id: c.id, index: s.index }); }} /></div>
 
@@ -148,13 +150,13 @@ function Room({ code }) {
 
 function Home({ onPlay, onAdd }) {
   const [shelves, setShelves] = useState([]);
-  useEffect(() => { fetch('/api/shelves').then(r => r.json()).then(setShelves).catch(() => {}); }, []);
+  useEffect(() => { fetch(SERVER + '/api/shelves').then(r => r.json()).then(setShelves).catch(() => {}); }, []);
   return <div className="space-y-5 pt-2">{shelves.map(s => <Shelf key={s.id} s={s} onPlay={onPlay} onAdd={onAdd} />)}</div>;
 }
 function Shelf({ s, onPlay, onAdd }) {
   const [items, setItems] = useState(null);
   const [err, setErr] = useState('');
-  useEffect(() => { fetch('/api/shelf?id=' + s.id).then(r => r.json()).then(j => { setItems(j.items); setErr(j.error || ''); }).catch(() => setErr('offline')); }, [s.id]);
+  useEffect(() => { fetch(SERVER + '/api/shelf?id=' + s.id).then(r => r.json()).then(j => { setItems(j.items); setErr(j.error || ''); }).catch(() => setErr('offline')); }, [s.id]);
   return (
     <section>
       <h2 className="px-4 pb-2 text-lg font-bold">{s.name}</h2>
@@ -184,7 +186,7 @@ function Search({ onPlay, onAdd }) {
     const id = ytId(text);
     if (id) { onPlay({ id, title: 'YouTube track', artist: id }); setQ(''); return; }
     setBusy(true); setErr('');
-    try { const r = await (await fetch('/api/search?q=' + encodeURIComponent(text))).json(); setRes(r.items); if (r.error) setErr(r.error); }
+    try { const r = await (await fetch(SERVER + '/api/search?q=' + encodeURIComponent(text))).json(); setRes(r.items); if (r.error) setErr(r.error); }
     catch { setErr('offline'); } finally { setBusy(false); }
   }
   return (

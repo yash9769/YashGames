@@ -1,0 +1,27 @@
+name: Build Android APK (Listen Together)
+on:
+  workflow_dispatch:
+  push:
+    paths: ['listen-together/**', '.github/workflows/android-apk.yml']
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: listen-together } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: listen-together/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - name: Build web UI (points at your sync server)
+        run: npm run build
+        env:
+          VITE_SERVER_URL: ${{ vars.SERVER_URL }}
+      - run: npx cap add android && npx cap sync android
+      - name: Build debug APK
+        run: cd android && ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: listen-together-apk
+          path: listen-together/android/app/build/outputs/apk/debug/app-debug.apk

@@ -35,3 +35,4 @@ dist-ssr
 .env*.local
 listen-together/node_modules
 listen-together/dist
+listen-together/android
