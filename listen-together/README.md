@@ -1,9 +1,9 @@
 # Listen Together (phone-only)
 
 Two phones, one room code, same song at the same second. Shared queue; play/pause/seek/skip sync for everyone.
-Songs come from YouTube (English pop, all regional languages, new releases). Built for phones: single-column layout, bottom player bar.
+Songs come from YouTube (English pop, all regional languages, new releases). Built for phones: Home shelves (Hindi, Tamil, Telugu, Malayalam, Kannada, Punjabi, English), Search, Queue, full-screen Now Playing.
 
-**Stack (all off-the-shelf):** React + Vite, `react-youtube` (player), `socket.io` (rooms, auto-reconnect), `youtube-sr` (keyless search) or the YouTube Data API.
+**Stack (all off-the-shelf):** React + Vite, Konsta UI + Tailwind 3 (mobile UI kit; indigo/coral theme), `react-youtube` (player), `socket.io` (rooms, auto-reconnect), `youtube-sr` (keyless search) or the YouTube Data API.
 Only the small sync logic in `server.js` / `src/App.jsx` is custom.
 
 ## Run

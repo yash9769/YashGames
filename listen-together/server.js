@@ -23,12 +23,39 @@ async function search(q) {
   return res.map(v => ({ id: v.id, title: v.title, artist: v.channel?.name || '', thumb: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg` }));
 }
 
+// Home-screen shelves: cached for an hour so we don't hammer YouTube.
+const SHELVES = {
+  trending: ['Trending now', 'new songs this week'],
+  hindi: ['Hindi hits', 'latest hindi songs'],
+  tamil: ['Tamil hits', 'latest tamil songs'],
+  telugu: ['Telugu hits', 'latest telugu songs'],
+  malayalam: ['Malayalam hits', 'latest malayalam songs'],
+  kannada: ['Kannada hits', 'latest kannada songs'],
+  punjabi: ['Punjabi hits', 'latest punjabi songs'],
+  english: ['English pop', 'top english pop songs']
+};
+const cache = new Map();
+async function cached(q) {
+  const hit = cache.get(q);
+  if (hit && Date.now() - hit.t < 3600e3) return hit.v;
+  const v = process.env.MOCK_SEARCH ? Array.from({ length: 10 }, (_, i) => ({ id: 'dQw4w9WgXc' + i, title: `${q} #${i + 1}`, artist: 'Demo artist', thumb: '' })) : await search(q);
+  cache.set(q, { v, t: Date.now() }); return v;
+}
+
 const httpServer = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/api/shelves') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(Object.entries(SHELVES).map(([id, [name]]) => ({ id, name })))); }
+  if (url.pathname === '/api/shelf') {
+    res.setHeader('Content-Type', 'application/json');
+    const sh = SHELVES[url.searchParams.get('id')];
+    if (!sh) { res.statusCode = 404; return res.end('{"items":[]}'); }
+    try { return res.end(JSON.stringify({ items: await cached(sh[1]) })); }
+    catch (e) { res.statusCode = 502; return res.end(JSON.stringify({ items: [], error: String(e.message) })); }
+  }
   if (url.pathname === '/api/search') {
     const q = (url.searchParams.get('q') || '').slice(0, 100);
     res.setHeader('Content-Type', 'application/json');
-    try { res.end(JSON.stringify({ items: q ? await search(q) : [] })); }
+    try { res.end(JSON.stringify({ items: q ? await cached(q) : [] })); }
     catch (e) { res.statusCode = 502; res.end(JSON.stringify({ items: [], error: String(e.message) })); }
     return;
   }
@@ -63,10 +90,10 @@ io.on('connection', sock => {
     if (!code || !m) return;
     const r = getRoom(code);
     switch (m.type) {
-      case 'add':
+      case 'add': case 'playnow':
         if (!/^[\w-]{11}$/.test(m.track?.id || '')) return;
         r.queue.push({ id: m.track.id, title: s(m.track.title), artist: s(m.track.artist), thumb: s(m.track.thumb) });
-        if (r.queue.length === 1) setTrack(r, 0); break;
+        if (m.type === 'playnow' || r.queue.length === 1) setTrack(r, r.queue.length - 1); break;
       case 'play': Object.assign(r, { pos: Number(m.pos) || curPos(r), ref: Date.now(), playing: true }); break;
       case 'pause': Object.assign(r, { pos: curPos(r), ref: Date.now(), playing: false }); break;
       case 'seek': Object.assign(r, { pos: Math.max(0, Number(m.pos) || 0), ref: Date.now() }); break;
