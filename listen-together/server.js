@@ -23,7 +23,7 @@ async function search(q) {
   yt ??= await Innertube.create({ retrieve_player: false });
   const r = await yt.search(q, { type: 'video' });
   return (r.results || []).filter(v => v.type === 'Video' && v.video_id).slice(0, 15).map(v => ({
-    id: v.video_id, title: v.title?.text || '', artist: v.author?.name || '', thumb: `https://i.ytimg.com/vi/${v.video_id}/mqdefault.jpg` }));
+    id: v.video_id, title: v.title?.text || '', artist: v.author?.name || '', dur: v.duration?.seconds || 0, thumb: `https://i.ytimg.com/vi/${v.video_id}/mqdefault.jpg` }));
 }
 
 // Home-screen shelves: cached for an hour so we don't hammer YouTube.
@@ -96,7 +96,7 @@ io.on('connection', sock => {
     switch (m.type) {
       case 'add': case 'playnow':
         if (!/^[\w-]{11}$/.test(m.track?.id || '')) return;
-        r.queue.push({ id: m.track.id, title: s(m.track.title), artist: s(m.track.artist), thumb: s(m.track.thumb) });
+        r.queue.push({ id: m.track.id, title: s(m.track.title), artist: s(m.track.artist), thumb: s(m.track.thumb), dur: Math.min(Number(m.track.dur) || 0, 86400) });
         if (m.type === 'playnow' || r.queue.length === 1) setTrack(r, r.queue.length - 1); break;
       case 'play': Object.assign(r, { pos: Number(m.pos) || curPos(r), ref: Date.now(), playing: true }); break;
       case 'pause': Object.assign(r, { pos: curPos(r), ref: Date.now(), playing: false }); break;
