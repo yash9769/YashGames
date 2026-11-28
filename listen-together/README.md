@@ -25,3 +25,10 @@ The same UI is wrapped with Capacitor so it installs as a real app (no website).
 2. In the GitHub repo: Settings → Secrets and variables → Actions → Variables → add `SERVER_URL` = that URL (e.g. `https://listen-together.onrender.com`).
 3. Actions → "Build Android APK" → Run workflow → download `listen-together-apk` → send `app-debug.apk` to both phones and install (allow "install unknown apps").
 Without `SERVER_URL` the APK has nowhere to connect.
+
+## Features
+- Synced playback (play/pause/seek/skip) for everyone in the room, shared queue (drag the handle to reorder), shared likes.
+- Now Playing: swipe artwork left/right for next/previous, swipe down to minimise, double-tap artwork to like, drag the wavy bar to seek.
+- Live reactions, presence avatars + sync status, haptics (native in the APK, vibration on the web).
+- Chat on every screen with text and voice notes (needs the microphone permission; the APK build adds it).
+- Not built yet: synced lyrics, queue voting.

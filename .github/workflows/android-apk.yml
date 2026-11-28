@@ -18,7 +18,12 @@ jobs:
         run: npm run build
         env:
           VITE_SERVER_URL: ${{ vars.SERVER_URL }}
-      - run: npx cap add android && npx cap sync android
+      - run: npx cap add android
+      - name: Allow microphone (voice notes)
+        run: |
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />#' android/app/src/main/AndroidManifest.xml
+          grep -c RECORD_AUDIO android/app/src/main/AndroidManifest.xml
+      - run: npx cap sync android
       - name: Build debug APK
         run: cd android && ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4

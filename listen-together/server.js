@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { Server } from 'socket.io';
 import { Innertube } from 'youtubei.js';
 
@@ -38,6 +39,7 @@ const SHELVES = {
   english: ['English pop', 'top english pop songs']
 };
 const cache = new Map();
+const artCache = new Map();
 async function cached(q) {
   const hit = cache.get(q);
   if (hit && Date.now() - hit.t < 3600e3) return hit.v;
@@ -48,6 +50,18 @@ async function cached(q) {
 const httpServer = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname.startsWith('/api/')) res.setHeader('Access-Control-Allow-Origin', '*'); // the APK calls us cross-origin
+  if (url.pathname === '/api/art') {
+    const id = url.searchParams.get('id') || '';
+    if (!/^[\w-]{11}$/.test(id)) { res.statusCode = 400; return res.end(); }
+    try {
+      let a = artCache.get(id);
+      if (!a) {
+        const r = await fetch(`https://i.ytimg.com/vi/${id}/mqdefault.jpg`); if (!r.ok) throw new Error('art_' + r.status);
+        a = Buffer.from(await r.arrayBuffer()); artCache.set(id, a); if (artCache.size > 300) artCache.delete(artCache.keys().next().value);
+      }
+      res.setHeader('Content-Type', 'image/jpeg'); res.setHeader('Cache-Control', 'public, max-age=86400'); return res.end(a);
+    } catch { res.statusCode = 502; return res.end(); }
+  }
   if (url.pathname === '/api/shelves') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(Object.entries(SHELVES).map(([id, [name]]) => ({ id, name })))); }
   if (url.pathname === '/api/shelf') {
     res.setHeader('Content-Type', 'application/json');
@@ -73,30 +87,40 @@ const httpServer = http.createServer(async (req, res) => {
 });
 
 // Room state is authoritative on the server: position = pos + (now - ref)/1000 while playing.
-const io = new Server(httpServer, { maxHttpBufferSize: 8e3, cors: { origin: '*' } });
+const io = new Server(httpServer, { maxHttpBufferSize: 1e6, cors: { origin: '*' } });
 const rooms = new Map();
-const getRoom = c => rooms.get(c) ?? rooms.set(c, { queue: [], index: 0, playing: false, pos: 0, ref: Date.now() }).get(c);
+const getRoom = c => rooms.get(c) ?? rooms.set(c, { queue: [], index: 0, playing: false, pos: 0, ref: Date.now(), likes: [], chat: [], members: new Map() }).get(c);
 const curPos = r => r.playing ? r.pos + (Date.now() - r.ref) / 1000 : r.pos;
-const snap = (r, code) => ({ ...r, now: Date.now(), listeners: io.sockets.adapter.rooms.get(code)?.size || 0 });
+const snap = r => ({ queue: r.queue, index: r.index, playing: r.playing, pos: r.pos, ref: r.ref, likes: r.likes, now: Date.now(),
+  listeners: r.members.size, members: [...r.members].map(([id, name]) => ({ id, name })) });
 const setTrack = (r, i) => Object.assign(r, { index: i, pos: 0, ref: Date.now(), playing: true });
 const stop = r => Object.assign(r, { playing: false, pos: 0, ref: Date.now() });
 const s = v => String(v ?? '').slice(0, 200);
+const REACTIONS = new Set(['❤️', '🔥', '🥹', '😂', '👏']);
+const AUDIO_RE = /^data:audio\/(webm|mp4|ogg|mpeg|aac|x-m4a)[;,]/;
 
 io.on('connection', sock => {
-  let code = null;
-  const push = () => io.to(code).emit('state', snap(getRoom(code), code));
+  let code = null, name = 'Guest', recent = [];
+  const room = () => getRoom(code);
+  const push = () => io.to(code).emit('state', snap(room()));
+  const limited = () => { const t = Date.now(); recent = recent.filter(x => t - x < 10000); if (recent.length >= 12) return true; recent.push(t); return false; };
+
   sock.on('ping', (t, ack) => ack?.(Date.now()));
-  sock.on('join', raw => {
+  sock.on('join', p => {
+    const raw = typeof p === 'string' ? p : p?.room;
     code = s(raw).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12); if (!code) return;
-    sock.join(code); push();
+    name = s(p?.name).trim().slice(0, 20) || 'Guest';
+    const r = room(); r.members.set(sock.id, name);
+    sock.join(code); sock.emit('chatHistory', r.chat); push();
   });
+
   sock.on('act', m => {
     if (!code || !m) return;
-    const r = getRoom(code);
+    const r = room();
     switch (m.type) {
       case 'add': case 'playnow':
         if (!/^[\w-]{11}$/.test(m.track?.id || '')) return;
-        r.queue.push({ id: m.track.id, title: s(m.track.title), artist: s(m.track.artist), thumb: s(m.track.thumb), dur: Math.min(Number(m.track.dur) || 0, 86400) });
+        r.queue.push({ qid: randomUUID(), id: m.track.id, title: s(m.track.title), artist: s(m.track.artist), thumb: s(m.track.thumb), dur: Math.min(Number(m.track.dur) || 0, 86400), by: name });
         if (m.type === 'playnow' || r.queue.length === 1) setTrack(r, r.queue.length - 1); break;
       case 'play': Object.assign(r, { pos: Number(m.pos) || curPos(r), ref: Date.now(), playing: true }); break;
       case 'pause': Object.assign(r, { pos: curPos(r), ref: Date.now(), playing: false }); break;
@@ -114,14 +138,56 @@ io.on('connection', sock => {
         else if (i === r.index) r.queue.length ? setTrack(r, Math.min(i, r.queue.length - 1)) : Object.assign(r, { index: 0, pos: 0, playing: false });
         break;
       }
+      case 'move': { // drag-reorder the shared queue
+        const { from, to } = m;
+        if (!Number.isInteger(from) || !Number.isInteger(to) || !r.queue[from] || to < 0 || to >= r.queue.length || from === to) return;
+        const [x] = r.queue.splice(from, 1); r.queue.splice(to, 0, x);
+        if (r.index === from) r.index = to;
+        else if (from < r.index && to >= r.index) r.index--;
+        else if (from > r.index && to <= r.index) r.index++;
+        break;
+      }
+      case 'like': { // shared "liked" state for the current song
+        const id = r.queue[r.index]?.id; if (!id) return;
+        const i = r.likes.indexOf(id);
+        if (i >= 0) r.likes.splice(i, 1);
+        else { r.likes.push(id); io.to(code).emit('react', { id: randomUUID(), emoji: '❤️', name }); }
+        break;
+      }
       default: return;
     }
     push();
   });
+
+  sock.on('react', emoji => {
+    if (!code || !REACTIONS.has(emoji) || limited()) return;
+    io.to(code).emit('react', { id: randomUUID(), emoji, name });
+  });
+
+  // Chat: text and voice notes (small opus clips sent as data URLs). Kept in memory, last 40 per room.
+  sock.on('chat', m => {
+    if (!code || !m || limited()) return;
+    const r = room(), base = { id: randomUUID(), from: sock.id, name, ts: Date.now() };
+    let msg;
+    if (m.type === 'text') {
+      const text = String(m.text ?? '').trim().slice(0, 500); if (!text) return;
+      msg = { ...base, type: 'text', text };
+    } else if (m.type === 'voice') {
+      const a = String(m.audio ?? '');
+      if (!AUDIO_RE.test(a) || a.length > 600000) return;
+      msg = { ...base, type: 'voice', audio: a, dur: Math.min(Math.max(Number(m.dur) || 0, 0), 120) };
+    } else return;
+    r.chat.push(msg);
+    let bytes = r.chat.reduce((n, x) => n + (x.audio?.length || 0), 0);
+    while (r.chat.length > 40 || bytes > 8e6) bytes -= r.chat.shift().audio?.length || 0;
+    io.to(code).emit('chat', msg);
+  });
+
   sock.on('disconnect', () => {
     if (!code) return;
-    push();
-    if (!io.sockets.adapter.rooms.get(code)) setTimeout(() => { if (!io.sockets.adapter.rooms.get(code)) rooms.delete(code); }, 30 * 60e3);
+    const r = rooms.get(code); if (!r) return;
+    r.members.delete(sock.id); push();
+    if (!r.members.size) setTimeout(() => { if (!rooms.get(code)?.members.size) rooms.delete(code); }, 30 * 60e3);
   });
 });
 
