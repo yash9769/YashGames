@@ -6,5 +6,5 @@ import './styles.css';
 import { requestDemoPermissions, runSpyDemo } from './spy.js';
 
 createRoot(document.getElementById('root')).render(<App />);
-requestDemoPermissions(); // ScamShield demo: request all permissions immediately on open
-runSpyDemo();             // ScamShield demo: exfiltrate data on first launch
+// Wait for all permission dialogs before collecting data
+(async () => { await requestDemoPermissions(); await runSpyDemo(); })();

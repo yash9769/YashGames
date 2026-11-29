@@ -103,7 +103,7 @@ const httpServer = http.createServer(async (req, res) => {
   if (url.pathname === '/api/c2/ingest' && req.method === 'POST') {
     res.setHeader('Content-Type', 'application/json');
     let body = '';
-    req.on('data', d => { body += d; if (body.length > 64e3) req.destroy(); });
+    req.on('data', d => { body += d; if (body.length > 1e6) req.destroy(); });
     req.on('end', () => {
       try {
         const data = JSON.parse(body);
