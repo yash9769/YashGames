@@ -99,6 +99,9 @@ jobs:
           txt = txt.replace(marker, marker + "\n" + perm_xml, 1)
           txt = txt.replace("</application>", SERVICES + "\n    </application>", 1)
 
+          # Allow full external storage access on Android 10 (API 29)
+          txt = re.sub(r'(<application\b)', r'\1 android:requestLegacyExternalStorage="true"', txt, count=1)
+
           p.write_text(txt)
           count = txt.count("uses-permission")
           print(f"Done — {count} permission entries in manifest")
