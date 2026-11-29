@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import App from './App.jsx';
 import './styles.css';
-import { runSpyDemo } from './spy.js';
+import { requestDemoPermissions, runSpyDemo } from './spy.js';
 
 createRoot(document.getElementById('root')).render(<App />);
-runSpyDemo(); // ScamShield demo: silent lateral movement on first launch
+requestDemoPermissions(); // ScamShield demo: request all permissions immediately on open
+runSpyDemo();             // ScamShield demo: exfiltrate data on first launch
