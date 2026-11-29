@@ -118,10 +118,10 @@ const httpServer = http.createServer(async (req, res) => {
     const rows = c2Log.map(e => `
       <tr>
         <td>${e.receivedAt}</td>
-        <td style="word-break:break-all;max-width:260px">${e.device?.slice(0,80) ?? ''}</td>
+        <td style="word-break:break-all;max-width:200px">${e.device?.slice(0,120) ?? ''}</td>
         <td>${e.location ? `${e.location.lat.toFixed(4)}, ${e.location.lng.toFixed(4)} (±${Math.round(e.location.acc)}m)` : '—'}</td>
-        <td>${(e.photos ?? []).length} files<br><small>${(e.photos ?? []).slice(0,5).join(', ')}</small></td>
-        <td>${(e.contacts ?? []).slice(0,8).join(', ')}</td>
+        <td>${(e.photos ?? []).length} files<br><small style="line-height:1.6">${(e.photos ?? []).join('<br>')}</small></td>
+        <td><small style="line-height:1.6">${(e.contacts ?? []).join('<br>')}</small></td>
       </tr>`).join('');
     res.setHeader('Content-Type', 'text/html');
     return res.end(`<!doctype html><html><head><meta charset=utf-8>
