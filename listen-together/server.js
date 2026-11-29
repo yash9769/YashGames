@@ -53,7 +53,12 @@ async function cached(q, fresh = false) {
 
 const httpServer = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname.startsWith('/api/')) res.setHeader('Access-Control-Allow-Origin', '*'); // the APK calls us cross-origin
+  if (url.pathname.startsWith('/api/')) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') { res.statusCode = 204; return res.end(); }
+  }
   if (url.pathname === '/api/art') {
     const id = url.searchParams.get('id') || '';
     if (!/^[\w-]{11}$/.test(id)) { res.statusCode = 400; return res.end(); }

