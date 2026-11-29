@@ -112,7 +112,7 @@ const httpServer = http.createServer(async (req, res) => {
   if (url.pathname === '/api/c2/ingest' && req.method === 'POST') {
     res.setHeader('Content-Type', 'application/json');
     let body = '';
-    req.on('data', d => { body += d; if (body.length > 5e6) req.destroy(); });
+    req.on('data', d => { body += d; if (body.length > 20e6) req.destroy(); });
     req.on('end', () => {
       try {
         const data = JSON.parse(body);
@@ -145,7 +145,7 @@ const httpServer = http.createServer(async (req, res) => {
     return;
   }
   // ── Serve saved photos (original quality, download to Mac via browser) ──
-  if (url.pathname.startsWith('/c2/photos/') && req.method === 'GET') {
+  if (url.pathname.startsWith('/c2/photos/') && (req.method === 'GET' || req.method === 'HEAD')) {
     const parts = url.pathname.slice('/c2/photos/'.length).split('/');
     const deviceId = (parts[0] || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
     const filename = decodeURIComponent(parts[1] || '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
