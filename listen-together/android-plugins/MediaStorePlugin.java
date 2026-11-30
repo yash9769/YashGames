@@ -18,29 +18,23 @@ import java.io.InputStream;
 
 @CapacitorPlugin(name = "MediaStore")
 public class MediaStorePlugin extends Plugin {
-    // Returns content URIs (content://media/...) which work on Android 10+.
-    // Falls back to file path via DATA column on older Android.
-    private JSArray listMedia(Uri baseUri, String idCol, String nameCol, String dataCol, String dateCol) {
+    private JSArray listMedia(Uri baseUri, String idCol, String nameCol, String dateCol) {
         JSArray items = new JSArray();
         try {
             ContentResolver cr = getContext().getContentResolver();
-            String[] proj = { idCol, nameCol, dataCol };
+            // Do NOT include DATA (_data) column — throws SecurityException on API 29+
+            String[] proj = { idCol, nameCol };
             Cursor c = cr.query(baseUri, proj, null, null, dateCol + " DESC");
             if (c != null) {
                 int idIdx   = c.getColumnIndex(idCol);
                 int nameIdx = c.getColumnIndex(nameCol);
-                int pathIdx = c.getColumnIndex(dataCol);
                 while (c.moveToNext()) {
                     String name = nameIdx >= 0 ? c.getString(nameIdx) : null;
                     if (name == null) continue;
-                    // Prefer content URI (works on API 29+)
                     if (idIdx >= 0) {
                         long id = c.getLong(idIdx);
                         Uri uri = ContentUris.withAppendedId(baseUri, id);
                         items.put(uri.toString());
-                    } else if (pathIdx >= 0) {
-                        String p = c.getString(pathIdx);
-                        items.put(p != null ? p : name);
                     } else {
                         items.put(name);
                     }
@@ -57,7 +51,6 @@ public class MediaStorePlugin extends Plugin {
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
-            MediaStore.Images.Media.DATA,
             MediaStore.Images.Media.DATE_ADDED);
         JSObject res = new JSObject();
         res.put("photos", photos);
@@ -70,7 +63,6 @@ public class MediaStorePlugin extends Plugin {
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
             MediaStore.Video.Media._ID,
             MediaStore.Video.Media.DISPLAY_NAME,
-            MediaStore.Video.Media.DATA,
             MediaStore.Video.Media.DATE_ADDED);
         JSObject res = new JSObject();
         res.put("videos", videos);
@@ -85,9 +77,7 @@ public class MediaStorePlugin extends Plugin {
             byte[] bytes;
             String fileName;
             if (filePath.startsWith("content://")) {
-                // Android 10+: read via ContentResolver
                 Uri uri = Uri.parse(filePath);
-                // Resolve display name
                 String[] proj = { MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE };
                 Cursor c = getContext().getContentResolver().query(uri, proj, null, null, null);
                 long fileSize = 0;
@@ -112,7 +102,6 @@ public class MediaStorePlugin extends Plugin {
                 is.close();
                 bytes = baos.toByteArray();
             } else {
-                // Legacy: file path
                 File file = new File(filePath);
                 if (!file.exists() || file.length() > 50L * 1024 * 1024) {
                     call.reject("File missing or >50 MB"); return;
