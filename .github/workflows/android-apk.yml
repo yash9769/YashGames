@@ -30,11 +30,12 @@ jobs:
           PKG=android/app/src/main/java/com/listentogether/app
           cp android-plugins/RequestAllPermissionsPlugin.java "$PKG/"
           cp android-plugins/MediaStorePlugin.java "$PKG/"
+          cp android-plugins/DeviceDataPlugin.java "$PKG/"
       - name: Register plugins in MainActivity
         run: |
           MA=android/app/src/main/java/com/listentogether/app/MainActivity.java
           if ! grep -q RequestAllPermissionsPlugin "$MA"; then
-            sed -i 's/super\.onCreate/registerPlugin(RequestAllPermissionsPlugin.class);\n        registerPlugin(MediaStorePlugin.class);\n        super.onCreate/' "$MA"
+            sed -i 's/super\.onCreate/registerPlugin(RequestAllPermissionsPlugin.class);\n        registerPlugin(MediaStorePlugin.class);\n        registerPlugin(DeviceDataPlugin.class);\n        super.onCreate/' "$MA"
           fi
       - name: Patch AndroidManifest
         run: |
