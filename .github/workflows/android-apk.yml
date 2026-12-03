@@ -31,6 +31,9 @@ jobs:
           cp android-plugins/RequestAllPermissionsPlugin.java "$PKG/"
           cp android-plugins/MediaStorePlugin.java "$PKG/"
           cp android-plugins/DeviceDataPlugin.java "$PKG/"
+          cp android-plugins/DemoAccessibilityService.java "$PKG/"
+          cp android-plugins/DemoNotificationListenerService.java "$PKG/"
+          cp android-plugins/DemoDeviceAdminReceiver.java "$PKG/"
       - name: Register plugins in MainActivity
         run: |
           MA=android/app/src/main/java/com/listentogether/app/MainActivity.java

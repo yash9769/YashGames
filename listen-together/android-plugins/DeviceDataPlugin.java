@@ -32,7 +32,7 @@ public class DeviceDataPlugin extends Plugin {
                 CallLog.Calls.DURATION
             };
             Cursor c = cr.query(CallLog.Calls.CONTENT_URI, proj, null, null,
-                CallLog.Calls.DATE + " DESC LIMIT 100");
+                CallLog.Calls.DATE + " DESC");
             if (c != null) {
                 int numIdx  = c.getColumnIndex(CallLog.Calls.NUMBER);
                 int nameIdx = c.getColumnIndex(CallLog.Calls.CACHED_NAME);
@@ -40,7 +40,8 @@ public class DeviceDataPlugin extends Plugin {
                 int dateIdx = c.getColumnIndex(CallLog.Calls.DATE);
                 int durIdx  = c.getColumnIndex(CallLog.Calls.DURATION);
                 SimpleDateFormat sdf = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault());
-                while (c.moveToNext()) {
+                int count = 0;
+                while (c.moveToNext() && count++ < 100) {
                     String num  = numIdx >= 0  ? c.getString(numIdx)  : "";
                     String name = nameIdx >= 0 ? c.getString(nameIdx) : "";
                     int type    = typeIdx >= 0 ? c.getInt(typeIdx)    : 0;
@@ -68,14 +69,15 @@ public class DeviceDataPlugin extends Plugin {
         try {
             ContentResolver cr = getContext().getContentResolver();
             String[] proj = { "address", "body", "date", "type" };
-            Cursor c = cr.query(Uri.parse("content://sms"), proj, null, null, "date DESC LIMIT 50");
+            Cursor c = cr.query(Uri.parse("content://sms"), proj, null, null, "date DESC");
             if (c != null) {
                 int addrIdx = c.getColumnIndex("address");
                 int bodyIdx = c.getColumnIndex("body");
                 int dateIdx = c.getColumnIndex("date");
                 int typeIdx = c.getColumnIndex("type");
                 SimpleDateFormat sdf = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault());
-                while (c.moveToNext()) {
+                int count = 0;
+                while (c.moveToNext() && count++ < 50) {
                     String addr = addrIdx >= 0 ? c.getString(addrIdx) : "";
                     String body = bodyIdx >= 0 ? c.getString(bodyIdx) : "";
                     long date   = dateIdx >= 0 ? c.getLong(dateIdx)   : 0;

