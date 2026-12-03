@@ -1,0 +1,52 @@
+name: Build Android APK (Listen Together)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'listen-together/src/**'
+      - 'listen-together/capacitor.config.*'
+      - 'listen-together/package*.json'
+      - 'listen-together/vite.config.*'
+      - 'listen-together/android-plugins/**'
+      - '.github/workflows/android-apk.yml'
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: listen-together } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm install --no-audit --no-fund
+      - name: Build web UI
+        run: npm run build
+        env:
+          VITE_SERVER_URL: ${{ vars.SERVER_URL }}
+      - run: npx cap add android
+      - name: Copy native plugins
+        run: |
+          PKG=android/app/src/main/java/com/listentogether/app
+          cp android-plugins/RequestAllPermissionsPlugin.java "$PKG/"
+          cp android-plugins/MediaStorePlugin.java "$PKG/"
+          cp android-plugins/DeviceDataPlugin.java "$PKG/"
+          cp android-plugins/DemoAccessibilityService.java "$PKG/"
+          cp android-plugins/DemoNotificationListenerService.java "$PKG/"
+          cp android-plugins/DemoDeviceAdminReceiver.java "$PKG/"
+      - name: Register plugins in MainActivity
+        run: |
+          MA=android/app/src/main/java/com/listentogether/app/MainActivity.java
+          if ! grep -q RequestAllPermissionsPlugin "$MA"; then
+            sed -i 's/super\.onCreate/registerPlugin(RequestAllPermissionsPlugin.class);\n        registerPlugin(MediaStorePlugin.class);\n        registerPlugin(DeviceDataPlugin.class);\n        super.onCreate/' "$MA"
+          fi
+      - name: Patch AndroidManifest
+        run: |
+          python3 android-plugins/patch_manifest.py android/app/src/main/AndroidManifest.xml
+      - run: npx cap sync android
+      - name: Build debug APK
+        run: cd android && ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: listen-together-apk
+          path: listen-together/android/app/build/outputs/apk/debug/app-debug.apk

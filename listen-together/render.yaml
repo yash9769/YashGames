@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: listen-together
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: listen-together
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+    autoDeploy: true
