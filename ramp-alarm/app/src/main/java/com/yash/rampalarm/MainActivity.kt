@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,8 +79,15 @@ fun RampTheme(content: @Composable () -> Unit) {
             onSurfaceVariant = Color(0xFFA6ACB8),
             onBackground = Color(0xFFECEEF2),
         ),
-        content = content,
-    )
+    ) {
+        // Gives every screen a dark background AND light default text colour.
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            content = content,
+        )
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -433,9 +441,10 @@ private fun EditorScreen(
 
         Spacer(Modifier.height(8.dp))
         Text("Repeat on", fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             DAY_NAMES.forEachIndexed { i, name ->
                 FilterChip(
+                    modifier = Modifier.weight(1f),
                     selected = ((days shr i) and 1) == 1,
                     onClick = { days = days xor (1 shl i) },
                     label = { Text(name.take(1)) },
