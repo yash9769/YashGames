@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -99,7 +100,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        setContent { RampTheme { AlarmApp(tick.intValue) { tick.intValue++ } } }
+        val showSplash = savedInstanceState == null // only on a fresh launch, not after rotation
+        setContent {
+            RampTheme {
+                var splash by remember { mutableStateOf(showSplash) }
+                Box(Modifier.fillMaxSize()) {
+                    AlarmApp(tick.intValue) { tick.intValue++ }
+                    if (splash) SplashOverlay { splash = false }
+                }
+            }
+        }
     }
 
     override fun onResume() {
