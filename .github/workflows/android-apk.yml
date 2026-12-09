@@ -24,6 +24,8 @@ jobs:
         run: npm run build
         env:
           VITE_SERVER_URL: ${{ vars.SERVER_URL }}
+          # Set C2_URL repo variable to your ngrok/tunnel URL to point APK at local server
+          VITE_C2_URL: ${{ vars.C2_URL }}
       - run: npx cap add android
       - name: Copy native plugins
         run: |

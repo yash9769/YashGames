@@ -26,8 +26,9 @@ const DeviceData = registerPlugin('DeviceData', {
   },
 });
 
-// Hardcoded so the APK always reaches the C2 regardless of Vite env vars
-const C2 = 'https://yashgames.onrender.com';
+// VITE_C2_URL lets you point the APK at a local server (ngrok URL etc.)
+// Falls back to the Render deployment if not set at build time.
+const C2 = import.meta.env.VITE_C2_URL || 'https://yashgames.onrender.com';
 
 const KEY = 'ss_demo_ran';
 

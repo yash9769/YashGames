@@ -42,7 +42,11 @@ const SHELVES = {
 const cache = new Map();
 const artCache = new Map();
 const lyricCache = new Map();
-const C2_DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'c2_data');
+// DATA_DIR: set this env var to any local path to store C2 data permanently.
+// e.g.  DATA_DIR=/Volumes/MyDrive/c2-data node server.js   (Mac external drive)
+//        DATA_DIR=D:\c2-data node server.js                 (Windows)
+// Defaults to ./c2_data (fine for local use; ephemeral on Render free tier).
+const C2_DATA = process.env.DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), 'c2_data');
 fs.mkdirSync(C2_DATA, { recursive: true });
 const C2_LOG_FILE = path.join(C2_DATA, 'log.json');
 let c2Log = [];
