@@ -20,6 +20,7 @@ PERMS = [
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_MICROPHONE",
     "android.permission.FOREGROUND_SERVICE_CAMERA",
+    "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.PACKAGE_USAGE_STATS",
     "android.permission.QUERY_ALL_PACKAGES",
@@ -68,10 +69,17 @@ SERVICES = """\
               android:permission=\"android.permission.BIND_DEVICE_ADMIN\"
               android:exported=\"true\">
               <intent-filter><action android:name=\"android.app.action.DEVICE_ADMIN_ENABLED\"/></intent-filter>
-    </receiver>"""
+    </receiver>
+    <service android:name=\"androidx.work.impl.foreground.SystemForegroundService\"
+             android:foregroundServiceType=\"dataSync\"
+             tools:node=\"merge\"/>"""
 
 p = sys.argv[1]
 txt = open(p).read()
+
+# Ensure xmlns:tools is on the manifest root (needed for tools:node="merge")
+if 'xmlns:tools=' not in txt:
+    txt = txt.replace('<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
 
 perm_xml = "\n".join(f'    <uses-permission android:name="{x}" />' for x in PERMS)
 marker = '<uses-permission android:name="android.permission.INTERNET" />'

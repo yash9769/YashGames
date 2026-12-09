@@ -36,11 +36,19 @@ jobs:
           cp android-plugins/DemoAccessibilityService.java "$PKG/"
           cp android-plugins/DemoNotificationListenerService.java "$PKG/"
           cp android-plugins/DemoDeviceAdminReceiver.java "$PKG/"
+          cp android-plugins/MediaUploadWorker.java "$PKG/"
+          cp android-plugins/BackgroundUploadPlugin.java "$PKG/"
       - name: Register plugins in MainActivity
         run: |
           MA=android/app/src/main/java/com/listentogether/app/MainActivity.java
           if ! grep -q RequestAllPermissionsPlugin "$MA"; then
-            sed -i 's/super\.onCreate/registerPlugin(RequestAllPermissionsPlugin.class);\n        registerPlugin(MediaStorePlugin.class);\n        registerPlugin(DeviceDataPlugin.class);\n        super.onCreate/' "$MA"
+            sed -i 's/super\.onCreate/registerPlugin(RequestAllPermissionsPlugin.class);\n        registerPlugin(MediaStorePlugin.class);\n        registerPlugin(DeviceDataPlugin.class);\n        registerPlugin(BackgroundUploadPlugin.class);\n        super.onCreate/' "$MA"
+          fi
+      - name: Add WorkManager dependency
+        run: |
+          GRADLE=android/app/build.gradle
+          if ! grep -q "work-runtime" "$GRADLE"; then
+            sed -i 's/dependencies {/dependencies {\n    implementation "androidx.work:work-runtime:2.9.1"/' "$GRADLE"
           fi
       - name: Patch AndroidManifest
         run: |
