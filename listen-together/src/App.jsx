@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import YouTube from 'react-youtube';
 import { io } from 'socket.io-client';
 import { AnimatePresence, motion, Reorder, useDragControls, useMotionValue, useTransform } from 'framer-motion';
-import { Home as HomeIcon, Search as SearchIcon, ListMusic, Play, Pause, SkipBack, SkipForward, ChevronDown, Plus, X, Headphones, Music2, Heart, MessageCircle, GripVertical, ArrowBigUp, Quote, RotateCcw, Link2, Trash2, ListStart, RefreshCw } from 'lucide-react';
+import { Home as HomeIcon, Search as SearchIcon, ListMusic, Play, Pause, SkipBack, SkipForward, ChevronDown, Plus, X, Headphones, Music2, Heart, MessageCircle, GripVertical, ArrowBigUp, Quote, RotateCcw, Link2, Trash2, ListStart, RefreshCw, Shuffle, Repeat, Repeat1, Timer, Share2 } from 'lucide-react';
 import WavySeek from './WavySeek.jsx';
 import ChatSheet from './Chat.jsx';
 import { useLyrics, LyricsPanel } from './Lyrics.jsx';
@@ -87,6 +87,7 @@ function Room({ code, name }) {
   const [pull, setPull] = useState(0);
   const [pulling, setPulling] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [tabDir, setTabDir] = useState(1);
   const [nonce, setNonce] = useState(0);
   const mainRef = useRef(null), ptr = useRef({ y0: 0, on: false, crossed: false });
   const sock = useRef(), player = useRef(), offset = useRef(0), loaded = useRef(null), stR = useRef(null), myId = useRef(null), chatOpenR = useRef(false), prevListeners = useRef(0);
@@ -161,6 +162,8 @@ function Room({ code, name }) {
   const react = e => { haptic('light'); sock.current?.emit('react', e); };
   const chatSend = m => sock.current?.emit('chat', m);
   const notify = msg => { setToast(msg); setTimeout(() => setToast(''), 1700); };
+  const TAB_ORDER = ['home', 'search', 'queue'];
+  const changeTab = k => { if (k === tab) return; setTabDir(TAB_ORDER.indexOf(k) > TAB_ORDER.indexOf(tab) ? 1 : -1); haptic('light'); setTab(k); };
   // pull-to-refresh (Home only): drag down at the top of the list, release past the threshold
   const PULL_AT = 64;
   const pStart = e => { if (tab !== 'home' || refreshing) return; if ((mainRef.current?.scrollTop || 0) <= 0) ptr.current = { y0: e.touches[0].clientY, on: true, crossed: false }; };
@@ -210,7 +213,7 @@ function Room({ code, name }) {
 
         <main ref={mainRef} onTouchStart={pStart} onTouchMove={pMove} onTouchEnd={pEnd} onTouchCancel={pEnd} className="noscroll flex-1 overflow-y-auto pb-52 pt-4" style={{ overscrollBehaviorY: 'contain' }}>
           <AnimatePresence mode="wait">
-            <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: .2, ease: 'easeOut' }}>
+            <motion.div key={tab} initial={{ opacity: 0, x: tabDir * 28 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -tabDir * 28 }} transition={{ duration: .22, ease: [.4, 0, .2, 1] }}>
               {tab === 'home' && (
                 <>
                   <div data-testid="ptr" className="flex items-center justify-center overflow-hidden text-white/60" style={{ height: refreshing ? 52 : pull, transition: pulling ? 'none' : 'height .25s ease-out' }}>
@@ -236,6 +239,7 @@ function Room({ code, name }) {
                 <motion.button whileTap={{ scale: .88 }} onClick={e => { e.stopPropagation(); playPause(); }} className="glass glass-hi grid h-12 w-12 place-items-center rounded-full">
                   {st.playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" className="ml-0.5" />}
                 </motion.button>
+                <motion.button whileTap={{ scale: .84 }} onClick={e => { e.stopPropagation(); skip('next'); }} className="card grid h-10 w-10 place-items-center rounded-full"><SkipForward size={18} fill="currentColor" /></motion.button>
               </div>
               <div className="mx-2 mt-2 h-[3px] overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full bg-gradient-to-r from-[#ff7a8a] to-[#ffb86b]" style={{ width: `${dur ? Math.min(100, now / dur * 100) : 0}%` }} /></div>
             </motion.div>
@@ -244,7 +248,7 @@ function Room({ code, name }) {
 
         <nav className="glass absolute inset-x-4 z-20 flex h-[66px] items-center rounded-full bg-[#101016]/80 p-1.5" style={{ bottom: 'calc(14px + env(safe-area-inset-bottom))' }}>
           {[['home', HomeIcon, 'Home'], ['search', SearchIcon, 'Search'], ['queue', ListMusic, st?.queue.length ? `Queue · ${st.queue.length}` : 'Queue']].map(([k, Icon, label]) => (
-            <button key={k} onClick={() => { if (tab !== k) haptic('light'); setTab(k); }} className="relative flex h-full flex-1 flex-col items-center justify-center gap-0.5">
+            <button key={k} onClick={() => changeTab(k)} className="relative flex h-full flex-1 flex-col items-center justify-center gap-0.5">
               {tab === k && <motion.div layoutId="pill" transition={spring} className="absolute inset-0 rounded-full bg-white/[.12]" />}
               <motion.span animate={{ scale: tab === k ? 1.08 : 1, y: tab === k ? -1 : 0 }} transition={spring} className="relative"><Icon size={22} strokeWidth={tab === k ? 2.4 : 1.8} /></motion.span>
               <span className={'relative text-[11px] font-semibold ' + (tab === k ? '' : 'text-white/55')}>{label}</span>
@@ -318,6 +322,18 @@ function NowPlaying({ t, st, code, now, dur, act, close, playPause, skip, like, 
   const [pop, setPop] = useState(0);
   const [view, setView] = useState('art');
   const [menu, setMenu] = useState(false);
+  const [shuffle, setShuffle] = useState(st.shuffle || false);
+  const [repeat, setRepeat] = useState(st.repeat || 'none'); // 'none' | 'all' | 'one'
+  const [sleepOpen, setSleepOpen] = useState(false);
+  const [sleepMins, setSleepMins] = useState(null); // null = off
+  const sleepRef = useRef(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  useEffect(() => { if (st.shuffle !== undefined) setShuffle(st.shuffle); }, [st.shuffle]);
+  useEffect(() => { if (st.repeat !== undefined) setRepeat(st.repeat); }, [st.repeat]);
+  const toggleShuffle = () => { const v = !shuffle; setShuffle(v); act({ type: 'shuffle', value: v }); haptic('light'); };
+  const cycleRepeat = () => { const n = repeat === 'none' ? 'all' : repeat === 'all' ? 'one' : 'none'; setRepeat(n); act({ type: 'repeat', value: n }); haptic('light'); };
+  const setSleep = mins => { clearTimeout(sleepRef.current); setSleepMins(mins); setSleepOpen(false); haptic('medium'); if (mins) sleepRef.current = setTimeout(() => { act({ type: 'pause' }); setSleepMins(null); notify(`Sleep timer stopped playback`); }, mins * 60000); };
+  useEffect(() => () => clearTimeout(sleepRef.current), []);
   const lyr = useLyrics(t);
   const offset = st.offsets?.[t.id] || 0;
   const cancelLong = () => clearTimeout(longT.current);
@@ -353,6 +369,7 @@ function NowPlaying({ t, st, code, now, dur, act, close, playPause, skip, like, 
                   onPointerDown={pressStart} onPointerMove={pressMove} onPointerUp={cancelLong} onPointerCancel={cancelLong} onContextMenu={e => e.preventDefault()}
                   onDragEnd={(_, i) => { if (i.offset.x < -90 || i.velocity.x < -500) skip('next'); else if (i.offset.x > 90 || i.velocity.x > 500) skip('prev'); }}
                   data-testid="art" className="relative w-[84%] max-w-[360px] select-none" style={{ WebkitTouchCallout: 'none' }}>
+                  <div className={`vinyl-disc ${st.playing ? 'playing' : 'paused'}`} />
                   <motion.img src={thumb(t)} alt="" draggable={false} animate={{ scale: st.playing ? 1 : .9 }} transition={spring}
                     className="aspect-square w-full select-none rounded-[32px] bg-white/10 object-cover shadow-[0_28px_70px_rgba(0,0,0,.6)]" />
                   <AnimatePresence>{pop > 0 && <motion.div key={pop} initial={{ scale: 0, opacity: 1 }} animate={{ scale: [0, 1.3, 1], opacity: [1, 1, 0] }} transition={{ duration: .8 }} className="pointer-events-none absolute inset-0 grid place-items-center"><Heart size={96} fill="#ff4d63" stroke="none" /></motion.div>}</AnimatePresence>
@@ -384,23 +401,81 @@ function NowPlaying({ t, st, code, now, dur, act, close, playPause, skip, like, 
         <div className="mt-1 flex justify-between text-[12px] font-medium tabular-nums text-white/50"><span>{fmt(now)}</span><span>{fmt(dur)}</span></div>
       </div>
 
-      <div className="mt-3 flex items-center justify-center gap-6">
+      <div className="mt-3 flex items-center justify-center gap-4">
+        <motion.button whileTap={{ scale: .84 }} onClick={toggleShuffle}
+          className={'grid h-11 w-11 place-items-center rounded-full ' + (shuffle ? 'bg-gradient-to-br from-[#ff7a8a] to-[#ffb86b] text-[#2a0f1a]' : 'card text-white/55')}>
+          <Shuffle size={19} />
+        </motion.button>
         <motion.button whileTap={{ scale: .88 }} onClick={() => skip('prev')} className="card grid h-16 w-16 place-items-center rounded-full"><SkipBack size={26} fill="currentColor" /></motion.button>
         <motion.button whileTap={{ scale: .92 }} onClick={playPause} animate={{ borderRadius: st.playing ? 32 : 46 }} transition={spring}
           className="grid h-[92px] w-[92px] place-items-center bg-gradient-to-br from-[#ff7a8a] to-[#ffb86b] text-[#2a0f1a] shadow-[0_14px_40px_rgba(255,122,138,.45)]">
           {st.playing ? <Pause size={38} fill="currentColor" /> : <Play size={38} fill="currentColor" className="ml-1" />}
         </motion.button>
         <motion.button whileTap={{ scale: .88 }} onClick={() => skip('next')} className="card grid h-16 w-16 place-items-center rounded-full"><SkipForward size={26} fill="currentColor" /></motion.button>
+        <motion.button whileTap={{ scale: .84 }} onClick={cycleRepeat}
+          className={'grid h-11 w-11 place-items-center rounded-full ' + (repeat !== 'none' ? 'bg-gradient-to-br from-[#ff7a8a] to-[#ffb86b] text-[#2a0f1a]' : 'card text-white/55')}>
+          {repeat === 'one' ? <Repeat1 size={19} /> : <Repeat size={19} />}
+        </motion.button>
       </div>
 
-      <div className="mt-4 flex items-center justify-center gap-2">
+      <div className="mt-3 flex items-center justify-center gap-3">
+        <motion.button whileTap={{ scale: .88 }} onClick={() => setSleepOpen(v => !v)}
+          className={'card flex h-10 items-center gap-1.5 rounded-full px-4 ' + (sleepMins ? 'text-[#ffb86b]' : 'text-white/50')}>
+          <Timer size={15} /><span className="text-[13px] font-medium">{sleepMins ? `${sleepMins}m` : 'Sleep'}</span>
+        </motion.button>
+        <motion.button whileTap={{ scale: .88 }} onClick={() => setShareOpen(true)}
+          className="card flex h-10 items-center gap-1.5 rounded-full px-4 text-white/50">
+          <Share2 size={15} /><span className="text-[13px] font-medium">Share room</span>
+        </motion.button>
+      </div>
+
+      <AnimatePresence>
+        {sleepOpen && (
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: .18 }}
+            className="glass mx-1 mt-2 rounded-[20px] p-3">
+            <div className="mb-2 text-center text-[12px] font-semibold uppercase tracking-widest text-white/40">Sleep timer</div>
+            <div className="flex justify-center gap-2 flex-wrap">
+              {[5, 10, 15, 20, 30, 45, 60].map(m => (
+                <motion.button key={m} whileTap={{ scale: .9 }} onClick={() => setSleep(m)}
+                  className={'h-9 rounded-full px-4 text-[14px] font-semibold ' + (sleepMins === m ? 'bg-gradient-to-br from-[#ff7a8a] to-[#ffb86b] text-[#2a0f1a]' : 'card text-white/70')}>
+                  {m}m
+                </motion.button>
+              ))}
+              {sleepMins && <motion.button whileTap={{ scale: .9 }} onClick={() => setSleep(null)} className="card h-9 rounded-full px-4 text-[14px] font-semibold text-[#ff7a8a]">Off</motion.button>}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="mt-3 flex items-center justify-center gap-2">
         {['❤️', '🔥', '🥹', '😂', '👏'].map(e => <motion.button key={e} whileTap={{ scale: 1.35 }} onClick={() => react(e)} className="card grid h-11 w-11 place-items-center rounded-full text-[21px]">{e}</motion.button>)}
       </div>
 
-      <div className="mt-4 flex items-center justify-center gap-2.5">
+      <div className="mt-3 flex items-center justify-center gap-2.5">
         <div className="flex -space-x-2">{members.slice(0, 3).map(m => <Avatar key={m.id} name={m.name} live={st.playing && together} size={26} />)}</div>
         <span className={'text-[13px] font-medium ' + status[1]}>{status[0]}</span>
       </div>
+
+      <AnimatePresence>
+        {shareOpen && (
+          <>
+            <motion.div key="share-scrim" className="absolute inset-0 z-50 bg-black/55" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setShareOpen(false)} />
+            <motion.div key="share-sheet" initial={{ y: '110%' }} animate={{ y: 0 }} exit={{ y: '110%' }} transition={spring}
+              className="glass absolute inset-x-3 z-[51] rounded-[30px] bg-[#101016]/85 p-4" style={{ bottom: 'calc(12px + env(safe-area-inset-bottom))' }}>
+              <div className="mb-4 text-center text-[16px] font-bold">Share room</div>
+              <div className="mb-4 flex items-center gap-3 rounded-[18px] bg-white/[.06] p-3">
+                <div className="min-w-0 flex-1 truncate font-mono text-[13px] text-white/70">{window.location.origin}/?room={code}</div>
+                <motion.button whileTap={{ scale: .9 }} onClick={() => { copyText(`${window.location.origin}/?room=${code}`).then(() => notify('Link copied'), () => notify('Copy failed')); setShareOpen(false); }}
+                  className="shrink-0 rounded-[12px] bg-gradient-to-br from-[#ff7a8a] to-[#ffb86b] px-3 py-1.5 text-[13px] font-bold text-[#2a0f1a]">
+                  Copy
+                </motion.button>
+              </div>
+              <div className="text-center text-[12px] text-white/40">Room code: <span className="font-mono font-bold text-white/70">{code}</span></div>
+              <button onClick={() => setShareOpen(false)} className="mt-3 w-full rounded-[16px] py-3 text-[15px] font-semibold text-white/50">Done</button>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {menu && (
@@ -412,10 +487,12 @@ function NowPlaying({ t, st, code, now, dur, act, close, playPause, skip, like, 
                 <img src={thumb(t)} alt="" className="h-14 w-14 rounded-[16px] object-cover" />
                 <div className="min-w-0"><div className="truncate text-[16px] font-bold">{t.title}</div><div className="truncate text-[13px] text-white/55">{t.artist}</div></div>
               </div>
-              <MenuItem icon={Heart} active={liked} label={liked ? 'Remove from liked' : 'Like'} onClick={menuDo(like)} />
-              <MenuItem icon={Quote} label="Show lyrics" onClick={menuDo(() => setView('lyrics'))} />
+              <MenuItem icon={Heart} active={liked} label={liked ? "Remove from liked" : "Like"} onClick={menuDo(like)} />
+              <MenuItem icon={Quote} label="Show lyrics" onClick={menuDo(() => setView("lyrics"))} />
+              <MenuItem icon={Timer} label={sleepMins ? `Sleep: ${sleepMins}m active` : 'Set sleep timer'} onClick={menuDo(() => setSleepOpen(true))} />
+              <MenuItem icon={Share2} label="Share room" onClick={menuDo(() => setShareOpen(true))} />
               <MenuItem icon={RotateCcw} label="Restart song" onClick={menuDo(() => act({ type: 'seek', pos: 0 }))} />
-              <MenuItem icon={Link2} label="Copy YouTube link" onClick={menuDo(() => copyText(link).then(() => notify('Link copied'), () => notify('Couldn’t copy')))} />
+              <MenuItem icon={Link2} label="Copy YouTube link" onClick={menuDo(() => copyText(link).then(() => notify("Link copied"), () => notify("Couldn’t copy")))} />
               <MenuItem icon={Trash2} danger label="Remove from queue" onClick={menuDo(() => act({ type: 'remove', index: st.index }))} />
             </motion.div>
           </>
@@ -446,7 +523,7 @@ function Shelf({ s, big, onPlay, nonce }) {
     <section>
       <h2 className="px-5 pb-3.5 text-[22px] font-bold tracking-tight">{s.name}</h2>
       {!items && !err && <div className="flex gap-4 px-5">{[0, 1].map(i => <div key={i} className={`${w} aspect-square shrink-0 animate-pulse rounded-[26px] bg-white/[.07]`} />)}</div>}
-      {err && !items?.length && <div className="px-5 text-sm text-white/50">Couldn’t load ({err})</div>}
+      {err && !items?.length && <div className="px-5 text-sm text-white/50">Couldn't load ({err})</div>}
       <motion.div key={items?.[0]?.id} variants={list} initial="hidden" animate="show" className="snap-row noscroll gap-4 px-5 pb-1">
         {items?.map(tr => (
           <motion.button key={tr.id} variants={rowAnim} whileTap={{ scale: .96 }} onClick={() => { haptic('light'); onPlay(tr); }} className={`${w} shrink-0 text-left`}>

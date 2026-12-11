@@ -377,9 +377,10 @@ setInterval(() => {
 // Room state is authoritative on the server: position = pos + (now - ref)/1000 while playing.
 const io = new Server(httpServer, { maxHttpBufferSize: 1e6, cors: { origin: '*' } });
 const rooms = new Map();
-const getRoom = c => rooms.get(c) ?? rooms.set(c, { queue: [], index: 0, playing: false, pos: 0, ref: Date.now(), likes: [], offsets: {}, chat: [], members: new Map() }).get(c);
+const getRoom = c => rooms.get(c) ?? rooms.set(c, { queue: [], index: 0, playing: false, pos: 0, ref: Date.now(), likes: [], offsets: {}, chat: [], members: new Map(), shuffle: false, repeat: 'none' }).get(c);
 const curPos = r => r.playing ? r.pos + (Date.now() - r.ref) / 1000 : r.pos;
 const snap = r => ({ queue: r.queue, index: r.index, playing: r.playing, pos: r.pos, ref: r.ref, likes: r.likes, offsets: r.offsets, now: Date.now(),
+  shuffle: r.shuffle, repeat: r.repeat,
   listeners: r.members.size, members: [...r.members].map(([id, name]) => ({ id, name })) });
 const setTrack = (r, i) => Object.assign(r, { index: i, pos: 0, ref: Date.now(), playing: true });
 function moveTrack(r, from, to) {
@@ -422,8 +423,13 @@ io.on('connection', sock => {
       case 'jump': if (r.queue[m.index]) setTrack(r, m.index); break;
       case 'next': r.index + 1 < r.queue.length ? setTrack(r, r.index + 1) : stop(r); break;
       case 'prev': curPos(r) > 5 || r.index === 0 ? Object.assign(r, { pos: 0, ref: Date.now() }) : setTrack(r, r.index - 1); break;
+      case 'shuffle': r.shuffle = !!m.value; break;
+      case 'repeat': if (['none','all','one'].includes(m.value)) r.repeat = m.value; break;
       case 'ended': // either phone may report; dedupe by id+index
         if (r.queue[r.index]?.id !== m.id || r.index !== m.index) return;
+        if (r.repeat === 'one') { setTrack(r, r.index); break; }
+        if (r.repeat === 'all' && r.index + 1 >= r.queue.length) { setTrack(r, 0); break; }
+        if (r.shuffle && r.queue.length > 1) { let ni = r.index; while (ni === r.index) ni = Math.floor(Math.random() * r.queue.length); setTrack(r, ni); break; }
         r.index + 1 < r.queue.length ? setTrack(r, r.index + 1) : stop(r); break;
       case 'remove': {
         const i = m.index; if (!r.queue[i]) return;
