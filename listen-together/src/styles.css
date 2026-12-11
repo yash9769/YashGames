@@ -1,0 +1,44 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+:root{--coral:#ff7a8a;--amber:#ffb86b;--lilac:#c4b5ff}
+html,body,#root{height:100%;margin:0}
+body{background:#09090D;color:#fff;font-family:"Inter Variable",-apple-system,"SF Pro Display",system-ui,sans-serif;
+  letter-spacing:-0.011em;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
+input{font:inherit;letter-spacing:inherit}
+.hide-player{position:absolute;left:-9999px;width:200px;height:200px}
+.noscroll{scrollbar-width:none}.noscroll::-webkit-scrollbar{display:none}
+
+@layer components {
+/* ---- Glass: only for floating controls (nav, mini-player, sheets) ---- */
+.glass{position:relative;background:linear-gradient(135deg,rgba(255,255,255,.12),rgba(255,255,255,.04));
+  backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);
+  border:1px solid rgba(255,255,255,.1);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 8px 28px rgba(0,0,0,.35)}
+.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(120% 70% at 10% -15%,rgba(255,255,255,.2),transparent 45%)}
+.glass-hi{background:linear-gradient(135deg,rgba(255,255,255,.24),rgba(255,255,255,.08))}
+.card{background:#17171F;border:1px solid rgba(255,255,255,.08)}
+/* ---- Ambient background ---- */
+.blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.55;animation:drift 18s ease-in-out infinite alternate}
+@keyframes drift{from{transform:translate(0,0) scale(1)}to{transform:translate(40px,-60px) scale(1.2)}}
+
+/* ---- Wavy progress ---- */
+@keyframes wave{from{transform:translateX(-28px)}to{transform:translateX(0)}}
+.wave-move{animation:wave .9s linear infinite}
+
+/* ---- Equalizer ---- */
+.eq{display:inline-flex;gap:2px;align-items:flex-end;height:14px}
+.eq i{width:3px;background:var(--coral);border-radius:2px;animation:eq 1s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:.25s}.eq i:nth-child(3){animation-delay:.5s}
+@keyframes eq{0%,100%{height:3px}50%{height:14px}}
+}
+input[type=search]::-webkit-search-cancel-button{display:none;-webkit-appearance:none}
+
+.snap-row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-left:20px;-webkit-overflow-scrolling:touch}
+.snap-row>*{scroll-snap-align:start}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(255,122,138,.55)}100%{box-shadow:0 0 0 9px rgba(255,122,138,0)}}
+.ring-live{animation:ring 1.6s ease-out infinite}
+@keyframes vinyl-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.vinyl-disc{position:absolute;inset:-18%;border-radius:50%;background:radial-gradient(circle,#1a1a2e 28%,#0d0d1a 29%,#1c1c30 46%,#111120 47%,#1c1c30 62%,#111120 63%,#1a1a28 100%);box-shadow:0 0 0 2px rgba(255,255,255,.06),0 24px 60px rgba(0,0,0,.7);z-index:-1}
+.vinyl-disc.playing{animation:vinyl-spin 2s linear infinite}
+.vinyl-disc.paused{animation:vinyl-spin 2s linear infinite paused}
